@@ -78,15 +78,24 @@ Change `ExecStart` if the binary is not `~/.local/bin/dictaphone`.
 
 Run the server on the GPU box and the agent on the computer that is in the call.
 
-On the server, bind loopback and put TLS in front of it:
+On the server, keep the process on loopback, require the token, and put TLS in front of it:
 
 ```bash
+dictaphone config set auth token
 dictaphone server --host 127.0.0.1 --port 8765
 ```
 
-A reverse proxy on that machine terminates HTTPS and forwards to `127.0.0.1:8765`. Because the process is bound to loopback, the panel and the API do not require a bearer token. The proxy is what the laptop talks to, so the laptop still needs the proxy's own authentication if the proxy is reachable from the network.
+The first start prints a generated token once and saves it in `config.toml`. A reverse proxy (Caddy, nginx) terminates HTTPS and forwards to `127.0.0.1:8765`.
 
-If you bind a non-loopback address (`0.0.0.0`, a LAN IP, anything other than `127.0.0.1`, `::1`, or `localhost`), every route requires a bearer token, including `/`, `/docs`, and `/api/v1/health`. The first such start generates a token, saves it in the config file, and prints it once. A browser cannot attach that header by itself. Either keep the app on loopback behind the proxy, or teach the proxy to add `Authorization: Bearer <token>`.
+Access control is the `auth` setting:
+
+| `auth` | Token required |
+| --- | --- |
+| `auto` (default) | only when the bind address is not `127.0.0.1`, `::1`, or `localhost` |
+| `token` | always; use this behind a reverse proxy |
+| `off` | never; only for a loopback bind on a single-user machine |
+
+Programs send `Authorization: Bearer <token>`. In a browser, open the server URL: you get a sign-in page that takes the token once and sets an HttpOnly, `SameSite=Strict` cookie (an HMAC of the token, not the token itself) for 30 days, so the panel, the audio player, and live events work. Changing the token signs every browser out. Ten wrong tokens from one address within 10 minutes are refused with 429.
 
 On the laptop:
 
@@ -179,6 +188,7 @@ The file is `$XDG_CONFIG_HOME/dictaphone/config.toml` (default `~/.config/dictap
 | `audio.keep_wav` | true | `DICTAPHONE_KEEP_WAV` |
 | `audio.opus_bitrate` | `32k` | `DICTAPHONE_OPUS_BITRATE` |
 | `audio.auto_stop_silence_min` | `15` | `DICTAPHONE_AUTO_STOP_SILENCE_MIN` |
+| `auth` | `auto` | `DICTAPHONE_AUTH` |
 | `dialogue.merge_gap_s` | `0.8` | `DICTAPHONE_MERGE_GAP_S` |
 | `dialogue.drop_mic_bleed` | `true` | `DICTAPHONE_DROP_MIC_BLEED` |
 | `webhooks.urls` | empty | `DICTAPHONE_WEBHOOK_URLS` (comma-separated) |

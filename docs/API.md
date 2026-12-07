@@ -2,7 +2,7 @@
 
 Base URL when `dictaphone up` is using the defaults: `http://127.0.0.1:8765`. The live schema is `GET /docs` (OpenAPI). Every path below is under `/api/v1`.
 
-A bind address other than `127.0.0.1`, `::1`, or `localhost` requires `Authorization: Bearer <token>` on every route, including `/`, `/docs`, and `/api/v1/health`. The examples omit the header because they assume loopback.
+When a token is required (`auth = "token"`, or `auth = "auto"` with a bind address other than `127.0.0.1`, `::1`, or `localhost`), every route except `/login` and `/logout` needs `Authorization: Bearer <token>` or the panel cookie that `POST /login` sets. A browser `GET` for an HTML page without either is redirected to `/login`. The examples omit the header because they assume loopback with `auth = "auto"`.
 
 ## Health and info
 

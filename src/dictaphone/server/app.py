@@ -19,8 +19,9 @@ from dictaphone.core.hub import Hub
 from dictaphone.core.store import Store
 from dictaphone.core.webhooks import WebhookDispatcher
 from dictaphone.server.api import register_routes
-from dictaphone.server.auth import auth_required, token_matches
+from dictaphone.server.auth import COOKIE_NAME, auth_required, cookie_matches, token_matches
 from dictaphone.server.events import EventBus
+from dictaphone.server.login import PUBLIC_PATHS, login_redirect, register_login
 from dictaphone.server.state import AppState
 from dictaphone.transcribe.base import Engine, EngineFactory
 from dictaphone.transcribe.worker import Worker
@@ -101,11 +102,15 @@ def create_app(
     @app.middleware("http")
     async def authenticate(request: Request, call_next: RequestResponseEndpoint) -> Response:
         active = holder["config"]
-        if not auth_required(active.host):
+        if not auth_required(active) or request.url.path in PUBLIC_PATHS:
             return await call_next(request)
         header = request.headers.get("authorization", "")
         token = header[7:].strip() if header.lower().startswith("bearer ") else ""
-        if not token_matches(token, active.token):
+        cookie = request.cookies.get(COOKIE_NAME, "")
+        if not (token_matches(token, active.token) or cookie_matches(cookie, active.token)):
+            wants_page = "text/html" in request.headers.get("accept", "")
+            if request.method == "GET" and wants_page and not token:
+                return login_redirect(request.url.path)
             return JSONResponse(
                 {"detail": "unauthorized"},
                 status_code=401,
@@ -113,6 +118,7 @@ def create_app(
             )
         return await call_next(request)
 
+    register_login(app, current_config)
     register_routes(app)
     _mount_static(app)
     return app

@@ -80,6 +80,7 @@ class Config:
     host: str = "127.0.0.1"
     port: int = 8765
     token: str = ""
+    auth: str = "auto"
     backend: str = "auto"
     open_browser: bool = True
     agent_server_url: str = "http://127.0.0.1:8765"
@@ -96,6 +97,7 @@ _ENV_KEYS: dict[str, str] = {
     "DICTAPHONE_HOST": "host",
     "DICTAPHONE_PORT": "port",
     "DICTAPHONE_TOKEN": "token",
+    "DICTAPHONE_AUTH": "auth",
     "DICTAPHONE_BACKEND": "backend",
     "DICTAPHONE_SERVER_URL": "agent_server_url",
     "DICTAPHONE_OPEN_BROWSER": "open_browser",
@@ -124,6 +126,7 @@ _ENV_KEYS: dict[str, str] = {
 }
 
 _DEVICES = {"auto", "cpu", "cuda"}
+_AUTH_MODES = {"auto", "token", "off"}
 _COMPUTE = {"auto", "int8", "int8_float16", "float16", "float32"}
 _BACKENDS = {"auto", "pipewire", "wasapi", "macos", "fake"}
 _SUMMARY = {"off", "ollama", "anthropic"}
@@ -231,6 +234,7 @@ def render_toml(config: Config) -> str:
         f"host = {_toml_str(config.host)}",
         f"port = {config.port}",
         f"token = {_toml_str(config.token)}",
+        f"auth = {_toml_str(config.auth)}",
         f"backend = {_toml_str(config.backend)}",
         f"open_browser = {_toml_bool(config.open_browser)}",
         f"agent_server_url = {_toml_str(config.agent_server_url)}",
@@ -342,6 +346,7 @@ def _to_tree(config: Config) -> dict[str, object]:
         "host": config.host,
         "port": config.port,
         "token": config.token,
+        "auth": config.auth,
         "backend": config.backend,
         "open_browser": config.open_browser,
         "agent_server_url": config.agent_server_url,
@@ -454,6 +459,8 @@ def _validate_choice(key: str, value: str) -> None:
         raise ConfigError(f"summary provider must be one of {sorted(_SUMMARY)}")
     if key in {"language_mic", "language_system"} and not _valid_language(value):
         raise ConfigError(f"bad language {value!r}")
+    if key == "auth" and value not in _AUTH_MODES:
+        raise ConfigError(f"auth must be one of {sorted(_AUTH_MODES)}")
     if key == "host" and not value.strip():
         raise ConfigError("host must not be empty")
     if key == "opus_bitrate" and not value.strip():
@@ -535,6 +542,7 @@ def _from_tree(tree: Mapping[str, object], path: Path) -> Config:
             host=_need_str(tree["host"]),
             port=_need_int(tree["port"]),
             token=_need_str(tree["token"]),
+            auth=_need_str(tree.get("auth", "auto")),
             backend=_need_str(tree["backend"]),
             open_browser=_need_bool(tree["open_browser"]),
             agent_server_url=_need_str(tree["agent_server_url"]),
@@ -554,6 +562,7 @@ def _from_tree(tree: Mapping[str, object], path: Path) -> Config:
     _validate_choice("language_mic", config.transcription.language_mic)
     _validate_choice("language_system", config.transcription.language_system)
     _validate_choice("host", config.host)
+    _validate_choice("auth", config.auth)
     if not 1 <= config.port <= 65535:
         raise ConfigError("port must be between 1 and 65535")
     if not 1 <= config.transcription.beam_size <= 10:

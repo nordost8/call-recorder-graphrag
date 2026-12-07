@@ -211,6 +211,7 @@ def _cmd_up(config: Config, ns: argparse.Namespace) -> int:
     config, created = ensure_remote_token(config)
     if created:
         print(f"auth token (saved to {config.path}): {config.token}", flush=True)
+        print("  browsers: open the server URL and paste it on the sign-in page", flush=True)
     store = Store.open(config)
     open_browser = config.open_browser and not _flag(ns, "no_browser")
     app = create_app(
@@ -248,6 +249,7 @@ def _cmd_server(config: Config, ns: argparse.Namespace) -> int:
     config, created = ensure_remote_token(config)
     if created:
         print(f"auth token (saved to {config.path}): {config.token}", flush=True)
+        print("  browsers: open the server URL and paste it on the sign-in page", flush=True)
     app = create_app(
         config,
         engine=_optional_engine(ns),
