@@ -10,7 +10,12 @@ from typing import cast
 
 from dictaphone.core.audio import media_duration
 from dictaphone.transcribe.base import RawSegment, RawWord, TranscriptionCancelled
-from dictaphone.transcribe.cuda import preload_nvidia_libs, probe_device, resolve_compute_type
+from dictaphone.transcribe.cuda import (
+    preload_nvidia_libs,
+    probe_device,
+    resolve_compute_type,
+    resolve_model,
+)
 
 _CACHE: dict[tuple[str, str, str], object] = {}
 _CACHE_LOCK = threading.Lock()
@@ -25,8 +30,8 @@ class WhisperEngine:
         resolved, error = probe_device(device)
         if device == "cuda" and (resolved != "cuda" or error):
             raise RuntimeError(error or "CUDA is not available")
-        self.model = model
         self.device = resolved
+        self.model = resolve_model(model, resolved)
         self.compute_type = resolve_compute_type(self.device, compute_type)
 
     def transcribe_file(

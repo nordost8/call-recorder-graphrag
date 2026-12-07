@@ -163,7 +163,7 @@ The file is `$XDG_CONFIG_HOME/dictaphone/config.toml` (default `~/.config/dictap
 | `backend` | `auto` | `DICTAPHONE_BACKEND` |
 | `open_browser` | true | `DICTAPHONE_OPEN_BROWSER` |
 | `agent_server_url` | `http://127.0.0.1:8765` | `DICTAPHONE_SERVER_URL` |
-| `transcription.model` | `small` | `DICTAPHONE_MODEL` |
+| `transcription.model` | `auto` | `DICTAPHONE_MODEL` |
 | `transcription.device` | `auto` | `DICTAPHONE_DEVICE` |
 | `transcription.compute_type` | `auto` | `DICTAPHONE_COMPUTE_TYPE` |
 | `transcription.beam_size` | `5` | `DICTAPHONE_BEAM_SIZE` |
@@ -185,7 +185,7 @@ The file is `$XDG_CONFIG_HOME/dictaphone/config.toml` (default `~/.config/dictap
 | `summary.model` | empty (provider default) | `DICTAPHONE_SUMMARY_MODEL` |
 | `summary.prompt` | built-in, `{transcript}` | `DICTAPHONE_SUMMARY_PROMPT` |
 
-Models: `tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`. Device is `auto`, `cpu`, or `cuda`. Compute type is `auto`, `int8`, `int8_float16`, `float16`, or `float32`. Summary providers are `off`, `ollama` (default model `llama3.2`, host `OLLAMA_HOST` or `http://127.0.0.1:11434`), and `anthropic` (default model `claude-haiku-4-5`, key `ANTHROPIC_API_KEY`).
+Models: `auto` (default: `large-v3-turbo` on CUDA, `small` on CPU), `tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`. Device is `auto`, `cpu`, or `cuda`. Compute type is `auto`, `int8`, `int8_float16`, `float16`, or `float32`. Summary providers are `off`, `ollama` (default model `llama3.2`, host `OLLAMA_HOST` or `http://127.0.0.1:11434`), and `anthropic` (default model `claude-haiku-5-5`, key `ANTHROPIC_API_KEY`).
 
 A dotted override also works: `DICTAPHONE__transcription__beam_size=3`.
 

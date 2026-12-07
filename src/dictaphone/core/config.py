@@ -28,7 +28,7 @@ class ConfigError(ValueError):
 
 @dataclass
 class TranscriptionSettings:
-    model: str = "small"
+    model: str = "auto"
     device: str = "auto"
     compute_type: str = "auto"
     beam_size: int = 5
@@ -126,6 +126,7 @@ _COMPUTE = {"auto", "int8", "int8_float16", "float16", "float32"}
 _BACKENDS = {"auto", "pipewire", "wasapi", "macos", "fake"}
 _SUMMARY = {"off", "ollama", "anthropic"}
 _MODELS = {
+    "auto",
     "tiny",
     "tiny.en",
     "base",

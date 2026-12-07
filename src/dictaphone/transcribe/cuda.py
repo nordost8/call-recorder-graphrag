@@ -92,6 +92,22 @@ def _probe_device(requested: str) -> tuple[str, str]:
     return "cpu", error
 
 
+GPU_AUTO_MODEL = "large-v3-turbo"
+CPU_AUTO_MODEL = "small"
+
+
+def resolve_model(requested: str, device: str) -> str:
+    """Pick the model for ``auto``: large-v3-turbo on CUDA, small on CPU.
+
+    On an RTX 4060 both take about 20 s for a 7-minute two-track call once
+    loaded, and turbo is clearly more accurate. On CPU turbo is several times
+    slower than small.
+    """
+    if requested not in {"", "auto"}:
+        return requested
+    return GPU_AUTO_MODEL if device == "cuda" else CPU_AUTO_MODEL
+
+
 def resolve_compute_type(device: str, requested: str) -> str:
     """Pick float16 on CUDA and int8 on CPU when the setting is ``auto``."""
     if requested != "auto":

@@ -18,7 +18,7 @@ def test_missing_file_uses_defaults(tmp_path: Path) -> None:
     )
     assert config.host == "127.0.0.1"
     assert config.port == 8765
-    assert config.transcription.model == "small"
+    assert config.transcription.model == "auto"
     assert config.transcription.language_mic == "uk"
     assert config.dialogue.merge_gap_s == 0.8
     assert config.data_dir == tmp_path / "data"

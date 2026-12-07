@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Protocol
 
 KNOWN_MODELS: tuple[str, ...] = (
+    "auto",
     "tiny",
     "tiny.en",
     "base",

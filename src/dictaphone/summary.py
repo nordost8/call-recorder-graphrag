@@ -20,7 +20,7 @@ from dictaphone.core.models import Transcript
 
 SUMMARY_NAME = "summary.md"
 OLLAMA_DEFAULT_MODEL = "llama3.2"
-ANTHROPIC_DEFAULT_MODEL = "claude-haiku-4-5"
+ANTHROPIC_DEFAULT_MODEL = "claude-haiku-5-5"
 _ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 _ANTHROPIC_VERSION = "2023-06-01"
 

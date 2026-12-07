@@ -12,7 +12,7 @@ export async function renderSettings(outlet, ctx) {
   const dialogue = objectOf(settings, "dialogue");
   const webhooks = objectOf(settings, "webhooks");
   const summary = objectOf(settings, "summary");
-  const modelSource = info && typeof info === "object" && Array.isArray(info.models) ? info.models : ["tiny", "small", "medium", "large-v3"];
+  const modelSource = info && typeof info === "object" && Array.isArray(info.models) ? info.models : ["auto", "tiny", "small", "medium", "large-v3", "large-v3-turbo"];
   const models = modelSource.map(String);
   const urls = Array.isArray(webhooks.urls) ? webhooks.urls.map(String).join("\n") : "";
 
@@ -21,7 +21,7 @@ export async function renderSettings(outlet, ctx) {
       <fieldset>
         <legend>${escapeHtml(t("sectionTranscription"))}</legend>
         <div class="stack">
-          ${selectField("model", t("model"), models, String(transcription.model || "small"))}
+          ${selectField("model", t("model"), models, String(transcription.model || "auto"))}
           ${selectField("device", t("device"), ["auto", "cpu", "cuda"], String(transcription.device || "auto"))}
           ${selectField("compute_type", t("compute"), ["auto", "int8", "int8_float16", "float16", "float32"], String(transcription.compute_type || "auto"))}
           ${numberField("beam_size", t("beam"), transcription.beam_size ?? 5, 1, 10, 1)}
