@@ -1,0 +1,69 @@
+# Decisions for phase A
+
+Simpler or safer choices made where the spec left room. Phase B items are named so they are not mistaken for finished work.
+
+1. The SQLite index lives in the state directory (`$XDG_DATA_HOME/dictaphone`, default `~/.local/share/dictaphone`), not inside the recordings tree. Import can stay read-only while `data_dir` remains `~/Recordings/dictaphone`.
+
+2. The importer never writes into a source folder. It does not backfill `meta.json`. `PATCH` updates SQLite always and rewrites `meta.json` only when that file is already present.
+
+3. `DELETE` moves a folder to `data_dir/.trash` only when the resolved folder is inside `data_dir`. An imported folder outside that tree is unindexed and left on disk.
+
+4. Webhook HTTP delivery, the MCP server, summary providers, the WASAPI backend, Docker, and the web panel are Phase B. The extension points are the settings fields, `WebhookDispatcher.emit` (logs once, does not POST), `wasapi_backend()` / `macos_backend()` raising `NotImplementedError`, and `server/static/` mounted at `/` only when `index.html` is present.
+
+5. When `host` is not loopback (`127.0.0.1`, `::1`, `localhost`), every route requires the bearer token, including `/docs`, `/health`, and `/`. The check uses the bind address, not the request's Host header. The token is generated on the first non-loopback start and printed once.
+
+6. API level meters are fractions of 16-bit full scale in `0..1`. The terminal recorder still prints v0 percentages and the same Ukrainian verdicts.
+
+7. Dialogue merge uses a gap of `0.8` seconds. A gap equal to the threshold does not merge. A negative gap (overlap) of the same speaker does. Different speakers never merge. Empty text is dropped. Order is start time, then "me" before "them". The track decides the speaker, not a stored speaker field.
+
+8. `language = "auto"` is passed to faster-whisper as `language=None`.
+
+9. The v0 startup mypy gate is not part of `record`. `dictaphone doctor --typecheck` runs `mypy --strict src`.
+
+10. `dictaphone up` shares one store and one command hub in-process. The local agent indexes the folder directly and does not multipart-upload to itself.
+
+11. Mixed playback previews are cached under the state directory. They are never written beside the source WAVs.
+
+12. One worker thread transcribes jobs. Cancel is cooperative: the job row is marked cancelled and the worker checks between segments and tracks.
+
+13. Search turns the user string into quoted FTS5 tokens combined with AND. Raw FTS syntax is not exposed. The tokenizer is the unicode61 default.
+
+14. The default model is `small`. The real-machine smoke test uses `tiny`.
+
+15. `dictaphone record --list` lists devices the same way as `dictaphone devices`. `--system` and `--sink` are the same option; passing both with different values is an error.
+
+16. Upload retry sends the whole file again. There is no resumable upload. A legacy prose `transcript.txt` is not parsed into segments.
+
+17. New session ids use local time (`YYYYMMDD_HHMMSS`, with a numeric suffix on collision). Stored timestamps are timezone-aware ISO strings.
+
+18. `dictaphone record` keeps the v0 Ukrainian terminal text. Other commands are in English.
+
+19. Peak and RMS scans fold samples while reading. A long WAV is not loaded as one array.
+
+20. `resolve_options` does not probe CUDA. Only `WhisperEngine` and `dictaphone doctor` do, so unit tests that inject `FakeEngine` never import ctranslate2.
+
+21. `probe_device` caches each requested value (`auto`, `cuda`, `cpu`) separately under a re-entrant lock. The preload helper uses the same lock.
+
+22. The worker reads config through a callable, so `PUT /settings` applies to the next job without a restart.
+
+23. The fake engine's segment text is `<stem>:<language>` so tests can assert it and FTS can tokenize it. An empty file yields no segments.
+
+24. Ogg uploads keep the `.ogg` suffix. They are not renamed to `.opus`, so the container matches the file name. `find_track` already looks for `.ogg`.
+
+25. `dictaphone` with no subcommand does not start a recording. The terminal recorder is `dictaphone record`. EOF on the stop prompt ends the take the way ENTER does.
+
+26. `dictaphone compress` requires a session id or `--older-than`, so a bare invocation cannot compress the whole library by accident.
+
+27. `dictaphone record` indexes the take and may enqueue auto-transcribe, but it does not start a worker. The job runs when a server is using the same state directory.
+
+28. A remote upload whose session id is already indexed returns 409. If the folder exists but is not indexed, the server indexes the folder that is already there and does not overwrite its audio.
+
+29. `doctor` exits 0 when ffmpeg (and, on Linux, `pw-record` and `wpctl`) are present even if CUDA is missing. A missing required tool exits 1. GPU status is printed either way.
+
+30. Ruff rules RUF001, RUF002, and RUF003 are ignored. The v0 Ukrainian recorder strings use Cyrillic letters that look like Latin, and those strings stay as they were.
+
+31. `summary.model` may be an empty string. It shares the TOML key name `model` with the transcription model, so the catalogue check rejects only a non-empty unknown name at assign time. `_from_tree` still requires the transcription model to be one of the known whisper names.
+
+32. Shared CLI flags (`--config`, `--data-dir`, `--state-dir`) use `argparse.SUPPRESS`. They are registered on both the parent parser and each subparser, and a subparser default of `None` would otherwise wipe a flag given before the command.
+
+33. The `gpu` and `cpu` extras pin `av>=11,<19`. faster-whisper 1.2.1 still passes `metadata_errors` to `av.open`, and PyAV 19 removed that argument, so a fresh install would fail on the first transcription. CUDA library preloading is unchanged.
