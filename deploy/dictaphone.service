@@ -1,0 +1,12 @@
+[Unit]
+Description=Dictaphone server and local agent
+After=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/dictaphone up --no-browser
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2f3a"/>
+      <stop offset="1" stop-color="#171a21"/>
+    </linearGradient>
+    <linearGradient id="mic" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3f5f9"/>
+      <stop offset="1" stop-color="#c4ccd8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="none" stroke="#3a4150" stroke-width="2"/>
+
+  <!-- LEFT waveform = SYSTEM (cyan) -->
+  <g fill="#2fd6c6">
+    <rect x="40"  y="116" width="9" height="24" rx="4"/>
+    <rect x="58"  y="98"  width="9" height="60" rx="4"/>
+    <rect x="76"  y="84"  width="9" height="88" rx="4"/>
+  </g>
+
+  <!-- RIGHT waveform = MIC (orange) -->
+  <g fill="#ff8a3d">
+    <rect x="171" y="84"  width="9" height="88" rx="4"/>
+    <rect x="189" y="98"  width="9" height="60" rx="4"/>
+    <rect x="207" y="116" width="9" height="24" rx="4"/>
+  </g>
+
+  <!-- microphone -->
+  <g>
+    <rect x="108" y="52" width="40" height="92" rx="20" fill="url(#mic)"/>
+    <path d="M92 124 a36 36 0 0 0 72 0" fill="none" stroke="url(#mic)" stroke-width="11" stroke-linecap="round"/>
+    <rect x="122" y="160" width="12" height="26" rx="4" fill="url(#mic)"/>
+    <rect x="100" y="190" width="56" height="11" rx="5" fill="url(#mic)"/>
+    <!-- two-tone split on the capsule: left cyan, right orange dots -->
+    <circle cx="120" cy="78"  r="4" fill="#2fd6c6" opacity="0.85"/>
+    <circle cx="136" cy="78"  r="4" fill="#ff8a3d" opacity="0.85"/>
+    <circle cx="120" cy="98"  r="4" fill="#2fd6c6" opacity="0.6"/>
+    <circle cx="136" cy="98"  r="4" fill="#ff8a3d" opacity="0.6"/>
+    <circle cx="120" cy="118" r="4" fill="#2fd6c6" opacity="0.4"/>
+    <circle cx="136" cy="118" r="4" fill="#ff8a3d" opacity="0.4"/>
+  </g>
+</svg>

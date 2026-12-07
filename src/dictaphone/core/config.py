@@ -55,7 +55,7 @@ class DialogueSettings:
 
 @dataclass
 class WebhookSettings:
-    """Stored for Phase B. This build does not deliver HTTP callbacks."""
+    """POST targets for lifecycle events. Empty ``urls`` disables delivery."""
 
     urls: list[str] = field(default_factory=list)
     secret: str = ""
@@ -63,7 +63,7 @@ class WebhookSettings:
 
 @dataclass
 class SummarySettings:
-    """Stored for Phase B. Summaries stay off."""
+    """Optional summary. ``provider`` is ``off``, ``ollama``, or ``anthropic``."""
 
     provider: str = "off"
     model: str = ""
@@ -435,7 +435,7 @@ def _coerce(key: str, raw: object, prototype: object) -> object:
 
 
 def _validate_choice(key: str, value: str) -> None:
-    # summary.model shares the key name and may be empty (Phase B). The
+    # summary.model shares the key name and may be empty. The
     # transcription model is checked again, strictly, in ``_from_tree``.
     if key == "model" and value not in _MODELS and value != "":
         raise ConfigError(f"unknown model {value!r}")

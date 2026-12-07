@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Dictaphone
+GenericName=Call recorder
+Comment=Two-track call recorder with local transcription
+Exec=dictaphone up
+Icon=dictaphone
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=true

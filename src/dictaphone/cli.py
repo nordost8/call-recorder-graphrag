@@ -86,8 +86,9 @@ def main(argv: list[str] | None = None) -> int:
         if command == "config":
             return _cmd_config(config, ns)
         if command == "mcp":
-            print("dictaphone mcp is not built yet (Phase B)", file=sys.stderr)
-            return 2
+            return _cmd_mcp(config, ns)
+        if command == "install-desktop":
+            return _cmd_install_desktop()
     except ConfigError as exc:
         print(f"config: {exc}", file=sys.stderr)
         return 2
@@ -120,10 +121,12 @@ def _parser() -> argparse.ArgumentParser:
     _bind_flags(up)
     up.add_argument("--backend", default=None)
     up.add_argument("--no-browser", action="store_true")
+    up.add_argument("--engine", choices=("whisper", "fake"), default="whisper")
 
     server = sub.add_parser("server", parents=[common], help="REST API only")
     _bind_flags(server)
     server.add_argument("--open-browser", action="store_true")
+    server.add_argument("--engine", choices=("whisper", "fake"), default="whisper")
 
     agent = sub.add_parser("agent", parents=[common], help="capture agent for a remote server")
     agent.add_argument("--server", default=None, help="server base URL")
@@ -175,7 +178,15 @@ def _parser() -> argparse.ArgumentParser:
     config.add_argument("key", nargs="?")
     config.add_argument("value", nargs="?")
 
-    sub.add_parser("mcp", parents=[common], help="MCP server (Phase B)")
+    mcp = sub.add_parser("mcp", parents=[common], help="MCP server over stdio")
+    mcp.add_argument("--server", default=None, help="Dictaphone base URL")
+    mcp.add_argument("--token", default=None, help="bearer token when the server requires one")
+
+    sub.add_parser(
+        "install-desktop",
+        parents=[common],
+        help="write a desktop entry for this install",
+    )
     return parser
 
 
@@ -199,7 +210,12 @@ def _cmd_up(config: Config, ns: argparse.Namespace) -> int:
         print(f"auth token (saved to {config.path}): {config.token}", flush=True)
     store = Store.open(config)
     open_browser = config.open_browser and not _flag(ns, "no_browser")
-    app = create_app(config, store=store, open_browser=open_browser)
+    app = create_app(
+        config,
+        store=store,
+        engine=_optional_engine(ns),
+        open_browser=open_browser,
+    )
     deps = _deps(app.state.deps)
     backend = _backend(config, ns)
     agent = Agent(
@@ -228,7 +244,11 @@ def _cmd_server(config: Config, ns: argparse.Namespace) -> int:
     config, created = ensure_remote_token(config)
     if created:
         print(f"auth token (saved to {config.path}): {config.token}", flush=True)
-    app = create_app(config, open_browser=_flag(ns, "open_browser"))
+    app = create_app(
+        config,
+        engine=_optional_engine(ns),
+        open_browser=_flag(ns, "open_browser"),
+    )
     _serve(config, app)
     return 0
 
@@ -620,9 +640,48 @@ def _cmd_doctor(config: Config, ns: argparse.Namespace) -> int:
     cache = Path.home() / ".cache" / "huggingface" / "hub"
     state = "present" if cache.is_dir() else "absent"
     print(f"model cache: {cache} ({state})")
+    print("wasapi: implemented (PyAudioWPatch loopback + microphone); UNTESTED on real Windows")
+    if sys.platform == "win32":
+        import importlib
+
+        try:
+            importlib.import_module("pyaudiowpatch")
+        except ImportError:
+            print("wasapi package: missing (pip install 'dictaphone[windows]')")
+        else:
+            print("wasapi package: PyAudioWPatch imports")
+    print("macos capture: roadmap, not implemented")
     if _flag(ns, "typecheck") and not _typecheck():
         ok = False
     return 0 if ok else 1
+
+
+def _cmd_mcp(config: Config, ns: argparse.Namespace) -> int:
+    try:
+        from dictaphone.mcp.server import run
+    except ImportError as exc:
+        print(
+            f"dictaphone mcp needs the mcp extra (pip install 'dictaphone[mcp]'): {exc}",
+            file=sys.stderr,
+        )
+        return 2
+    url = _text(ns, "server") or config.agent_server_url
+    token = _text(ns, "token") or config.token
+    return run(url, token)
+
+
+def _cmd_install_desktop() -> int:
+    from dictaphone.desktop import install_desktop
+
+    path = install_desktop()
+    print(path)
+    return 0
+
+
+def _optional_engine(ns: argparse.Namespace) -> Engine | None:
+    if _text(ns, "engine") != "fake":
+        return None
+    return FakeEngine()
 
 
 def _typecheck() -> bool:

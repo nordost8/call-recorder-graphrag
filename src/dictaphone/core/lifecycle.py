@@ -1,8 +1,7 @@
 """What happens after a recording has landed in the store.
 
 Auto-compress and auto-transcribe are off unless the config says otherwise.
-Webhook names are emitted through the supplied callback; delivery itself is
-Phase B.
+Webhook names are emitted through the supplied callback. The server posts them.
 """
 
 from __future__ import annotations

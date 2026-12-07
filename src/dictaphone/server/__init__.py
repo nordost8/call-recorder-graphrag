@@ -1,1 +1,1 @@
-"""HTTP API. The static web panel is mounted only when ``static/index.html`` exists."""
+"""HTTP API and the static web panel."""

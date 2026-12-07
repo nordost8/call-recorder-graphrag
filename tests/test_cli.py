@@ -100,4 +100,7 @@ def test_config_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
 def test_devices_and_mcp(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(_args(tmp_path, "devices", "--backend", "fake")) == 0
     assert "Fake microphone" in capsys.readouterr().out
-    assert main(_args(tmp_path, "mcp")) == 2
+    code = main(_args(tmp_path, "doctor"))
+    report = capsys.readouterr().out
+    assert "UNTESTED on real Windows" in report
+    assert code in {0, 1}

@@ -75,12 +75,14 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if start_worker:
             worker.start()
+        webhooks.start()
         if open_browser:
             _open_browser_soon(holder["config"])
         try:
             yield
         finally:
             worker.stop()
+            webhooks.close()
 
     app = FastAPI(title="Dictaphone", version=__version__, lifespan=lifespan)
     app.state.deps = AppState(

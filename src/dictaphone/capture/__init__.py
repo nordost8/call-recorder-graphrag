@@ -1,4 +1,8 @@
-"""Capture backends. PipeWire is implemented; WASAPI and macOS are extension points."""
+"""Capture backends.
+
+PipeWire is implemented. WASAPI is implemented and UNTESTED on real Windows.
+macOS capture raises NotImplementedError (roadmap).
+"""
 
 from __future__ import annotations
 

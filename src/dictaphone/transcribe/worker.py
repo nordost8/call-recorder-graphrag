@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Mapping
+from pathlib import Path
 
 from dictaphone.core.config import Config
 from dictaphone.core.store import Store
@@ -116,6 +117,7 @@ class Worker:
                 {"id": job_id, "session_id": session_id, "status": "done", "progress": 1.0},
             )
             self._publish("transcript.ready", {"id": session_id, "job_id": job_id})
+            self._maybe_summarize(session_id)
         except TranscriptionCancelled:
             self._store.finish_job(job_id, status="cancelled", progress=0.0, error=None)
             self._publish(
@@ -139,3 +141,26 @@ class Worker:
         finally:
             with self._lock:
                 self._flags.pop(job_id, None)
+
+    def _maybe_summarize(self, session_id: str) -> None:
+        """Write summary.md when a provider is configured. Failures stay in the log."""
+        settings = self._config_source().summary
+        if settings.provider == "off":
+            return
+        from dictaphone.summary import SummaryError, summarize, write_summary
+
+        transcript = self._store.transcript_for(session_id)
+        session = self._store.get(session_id)
+        if transcript is None or session is None:
+            return
+        try:
+            text = summarize(transcript, settings)
+        except SummaryError:
+            _LOG.warning("summary failed for %s", session_id, exc_info=True)
+            return
+        try:
+            write_summary(Path(session.folder), text)
+        except OSError:
+            _LOG.warning("could not write summary.md for %s", session_id, exc_info=True)
+            return
+        self._publish("summary.ready", {"id": session_id})

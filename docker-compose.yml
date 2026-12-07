@@ -1,0 +1,54 @@
+# CPU server by default. The gpu profile rebuilds with the NVIDIA wheels and the
+# NVIDIA container runtime. Start one of the two services: they both publish
+# port 8765.
+#
+#   docker compose up -d
+#   DICTAPHONE_TOKEN=... docker compose --profile gpu up -d --scale server=0 gpu
+#
+# A named volume is created from /data in the image (uid 10001). A bind mount
+# must be writable by that uid. Set DICTAPHONE_TOKEN. Binding 0.0.0.0 without a
+# token makes the server generate one into /data/config.toml on first start and
+# print it once in the logs.
+
+x-env: &env
+  DICTAPHONE_HOST: "0.0.0.0"
+  DICTAPHONE_PORT: "8765"
+  DICTAPHONE_TOKEN: ${DICTAPHONE_TOKEN:-}
+  DICTAPHONE_DATA_DIR: /data
+  DICTAPHONE_STATE_DIR: /data/state
+  DICTAPHONE_CONFIG: /data/config.toml
+  DICTAPHONE_OPEN_BROWSER: "false"
+
+services:
+  server:
+    build:
+      context: .
+    image: dictaphone:cpu
+    ports:
+      - "8765:8765"
+    environment:
+      <<: *env
+    volumes:
+      - dictaphone:/data
+    restart: unless-stopped
+
+  gpu:
+    profiles: ["gpu"]
+    build:
+      context: .
+      args:
+        EXTRAS: gpu
+    image: dictaphone:gpu
+    runtime: nvidia
+    ports:
+      - "8765:8765"
+    environment:
+      <<: *env
+      DICTAPHONE_DEVICE: cuda
+      NVIDIA_VISIBLE_DEVICES: all
+    volumes:
+      - dictaphone:/data
+    restart: unless-stopped
+
+volumes:
+  dictaphone:

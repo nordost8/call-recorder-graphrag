@@ -14,12 +14,20 @@ from dictaphone.core.store import Store
 from dictaphone.server.app import create_app
 from dictaphone.transcribe.fake import FakeEngine
 
-_KEEP = {"DICTAPHONE_DATA_DIR", "DICTAPHONE_STATE_DIR", "DICTAPHONE_CONFIG"}
+_KEEP = {
+    "DICTAPHONE_DATA_DIR",
+    "DICTAPHONE_STATE_DIR",
+    "DICTAPHONE_CONFIG",
+    "DICTAPHONE_SCREENSHOTS",
+}
 
 
 @pytest.fixture(autouse=True)
 def isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Point HOME and DICTAPHONE_* at the test directory."""
+    browsers = Path.home() / ".cache" / "ms-playwright"
+    if "PLAYWRIGHT_BROWSERS_PATH" not in os.environ and browsers.is_dir():
+        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(browsers))
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))

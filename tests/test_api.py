@@ -7,6 +7,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from dictaphone.core.audio import write_wav
@@ -198,3 +199,80 @@ def test_sse_hello(client: TestClient) -> None:
             if "hello" in line:
                 break
     assert "event: hello" in text
+
+
+def test_panel_is_served(client: TestClient) -> None:
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "app.js" in page.text
+    assert client.get("/styles.css").status_code == 200
+    script = client.get("/app.js")
+    assert script.status_code == 200
+    assert "import" in script.text
+
+
+def test_webhook_fires_on_upload(client: TestClient, tmp_path: Path) -> None:
+    deps = client.app.state.deps
+    assert isinstance(deps, AppState)
+    bodies: list[bytes] = []
+
+    def transport(url: str, headers: dict[str, str], body: bytes, timeout: float) -> int:
+        del url, timeout
+        assert headers["X-Dictaphone-Signature"].startswith("sha256=")
+        bodies.append(body)
+        return 204
+
+    deps.webhooks.urls = ["http://hooks.invalid/hook"]
+    deps.webhooks.secret = "topsecret"
+    deps.webhooks.transport = transport
+    deps.webhooks.backoff_s = 0
+    wav = tmp_path / "mic.wav"
+    _wav(wav)
+    with wav.open("rb") as handle:
+        created = client.post(
+            "/api/v1/sessions",
+            data={"title": "Hooked"},
+            files={"mic": ("mic.wav", handle, "audio/wav")},
+        )
+    assert created.status_code == 201
+    assert deps.webhooks.flush(2)
+    joined = b" ".join(bodies)
+    assert b"session.created" in joined
+    assert b"recording.finished" in joined
+
+
+def test_summary_route_uses_provider(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wav = tmp_path / "mic.wav"
+    _wav(wav)
+    with wav.open("rb") as handle:
+        created = client.post(
+            "/api/v1/sessions",
+            files={"mic": ("mic.wav", handle, "audio/wav")},
+        )
+    session_id = created.json()["id"]
+    queued = client.post(f"/api/v1/sessions/{session_id}/transcribe", json={})
+    job_id = queued.json()["id"]
+    status = ""
+    for _ in range(50):
+        status = str(client.get(f"/api/v1/jobs/{job_id}").json()["status"])
+        if status in {"done", "failed", "cancelled"}:
+            break
+        time.sleep(0.05)
+    assert status == "done"
+    assert client.get(f"/api/v1/sessions/{session_id}/summary").status_code == 404
+    assert client.post(f"/api/v1/sessions/{session_id}/summarize").status_code == 409
+
+    def fake_summarize(transcript: object, settings: object, **kwargs: object) -> str:
+        del transcript, settings, kwargs
+        return "Synthetic summary."
+
+    monkeypatch.setattr("dictaphone.summary.summarize", fake_summarize)
+    client.put("/api/v1/settings", json={"summary": {"provider": "ollama", "model": "tiny"}})
+    summarised = client.post(f"/api/v1/sessions/{session_id}/summarize")
+    assert summarised.status_code == 200
+    assert summarised.json()["text"] == "Synthetic summary."
+    assert "Synthetic summary." in client.get(f"/api/v1/sessions/{session_id}/summary").text

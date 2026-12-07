@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from dictaphone import __version__
-from dictaphone.core.audio import AudioError, ensure_mix, find_track, peaks
+from dictaphone.core.audio import AudioError, compress_folder, ensure_mix, find_track, peaks
 from dictaphone.core.config import Config, ConfigError, apply_settings, public_settings, save_config
 from dictaphone.core.export import ExportFormat, ExportView, export_transcript
 from dictaphone.core.hub import AgentStateName, Command
@@ -37,6 +37,7 @@ from dictaphone.server.serialize import (
     transcript_json,
 )
 from dictaphone.server.state import AppState
+from dictaphone.summary import SummaryError, read_summary, write_summary
 from dictaphone.transcribe.base import KNOWN_MODELS
 from dictaphone.transcribe.cuda import probe_device
 from dictaphone.transcribe.service import options_json
@@ -487,6 +488,61 @@ def export_session(
         gap_s=deps.config().dialogue.merge_gap_s,
     )
     return Response(content=text, media_type=_EXPORT_TYPES[format])
+
+
+@_router.post("/sessions/{session_id}/compress")
+def compress_session(session_id: str, request: Request) -> dict[str, object]:
+    """Encode WAV tracks to Opus using the saved audio settings."""
+    deps = _deps(request)
+    session = _require_session(deps.store, session_id)
+    config = deps.config()
+    folder = Path(session.folder)
+    try:
+        written = compress_folder(
+            folder,
+            bitrate=config.audio.opus_bitrate,
+            keep_wav=config.audio.keep_wav,
+        )
+    except AudioError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    updated = deps.store.ingest_folder(folder, preserve_edits=True)
+    deps.emit("session", {"change": "updated", "id": session_id})
+    return {"session": session_json(updated), "written": [path.name for path in written]}
+
+
+@_router.get("/sessions/{session_id}/summary")
+def get_summary(session_id: str, request: Request) -> dict[str, str]:
+    """Return summary.md, or 404 when this session has none."""
+    session = _require_session(_deps(request).store, session_id)
+    text = read_summary(Path(session.folder))
+    if text is None:
+        raise HTTPException(status_code=404, detail="summary not found")
+    return {"session_id": session_id, "text": text}
+
+
+@_router.post("/sessions/{session_id}/summarize")
+async def post_summary(session_id: str, request: Request) -> dict[str, str]:
+    """Run the configured summary provider and store summary.md."""
+    from dictaphone import summary as summaries
+
+    deps = _deps(request)
+    session = _require_session(deps.store, session_id)
+    settings = deps.config().summary
+    if settings.provider == "off":
+        raise HTTPException(status_code=409, detail="summaries are off")
+    transcript = deps.store.transcript_for(session_id)
+    if transcript is None:
+        raise HTTPException(status_code=404, detail="transcript not found")
+    try:
+        text = await asyncio.to_thread(summaries.summarize, transcript, settings)
+    except SummaryError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    try:
+        write_summary(Path(session.folder), text)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail="could not write summary.md") from exc
+    deps.emit("summary.ready", {"id": session_id})
+    return {"session_id": session_id, "text": text}
 
 
 @_router.get("/search")

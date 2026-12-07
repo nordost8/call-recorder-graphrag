@@ -8,7 +8,7 @@ Simpler or safer choices made where the spec left room. Phase B items are named 
 
 3. `DELETE` moves a folder to `data_dir/.trash` only when the resolved folder is inside `data_dir`. An imported folder outside that tree is unindexed and left on disk.
 
-4. Webhook HTTP delivery, the MCP server, summary providers, the WASAPI backend, Docker, and the web panel are Phase B. The extension points are the settings fields, `WebhookDispatcher.emit` (logs once, does not POST), `wasapi_backend()` / `macos_backend()` raising `NotImplementedError`, and `server/static/` mounted at `/` only when `index.html` is present.
+4. Phase A left webhook delivery, the MCP server, summaries, the WASAPI backend, Docker, and the web panel as extension points (settings fields, a dispatcher that only logged, `wasapi_backend()` / `macos_backend()` raising `NotImplementedError`, static files mounted at `/` only when `index.html` exists). Phase B implements those pieces. `macos_backend()` still raises `NotImplementedError`. The panel is mounted because `index.html` is present. See the Phase B note below.
 
 5. When `host` is not loopback (`127.0.0.1`, `::1`, `localhost`), every route requires the bearer token, including `/docs`, `/health`, and `/`. The check uses the bind address, not the request's Host header. The token is generated on the first non-loopback start and printed once.
 
@@ -67,3 +67,7 @@ Simpler or safer choices made where the spec left room. Phase B items are named 
 32. Shared CLI flags (`--config`, `--data-dir`, `--state-dir`) use `argparse.SUPPRESS`. They are registered on both the parent parser and each subparser, and a subparser default of `None` would otherwise wipe a flag given before the command.
 
 33. The `gpu` and `cpu` extras pin `av>=11,<19`. faster-whisper 1.2.1 still passes `metadata_errors` to `av.open`, and PyAV 19 removed that argument, so a fresh install would fail on the first transcription. CUDA library preloading is unchanged.
+
+## Phase B
+
+Webhook delivery POSTs JSON with HMAC-SHA256 (`X-Dictaphone-Signature: sha256=<hex>`) and retries network errors, 408, 429, and 5xx three times. Summaries stay off unless `summary.provider` is `ollama` or `anthropic`. The MCP server is `dictaphone mcp` and calls the REST API. WASAPI is a real backend and remains untested on Windows; macOS capture is still the roadmap. The panel is vanilla JS under `server/static/`, mounted at `/`. A non-loopback bind still requires a token on `/` as well as on the API (decision 5). The Docker image runs the server as uid 10001.
