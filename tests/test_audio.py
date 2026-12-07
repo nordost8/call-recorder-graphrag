@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -60,3 +61,23 @@ def test_opus_and_mix(tmp_path: Path) -> None:
     assert mixed.is_file()
     assert mixed.parent == tmp_path / "cache"
     assert not (folder / "mix.wav").exists()
+
+
+def test_peaks_cover_long_stereo_file_and_cache(tmp_path: Path) -> None:
+    path = tmp_path / "system.wav"
+    write_wav(path, seconds=3.0, rate=16000, channels=2, amplitude=12000)
+    first = peaks(path, buckets=30)
+    assert len(first.peaks) == 30
+    assert all(lo <= 0.0 <= hi for lo, hi in first.peaks)
+    assert max(hi for _lo, hi in first.peaks) > 0.3
+    assert peaks(path, buckets=30) is first
+    write_wav(path, seconds=1.0, rate=16000, channels=2, amplitude=12000)
+    os.utime(path, ns=(1, 1))
+    assert peaks(path, buckets=30) is not first
+
+
+def test_peaks_more_buckets_than_frames(tmp_path: Path) -> None:
+    path = tmp_path / "mic.wav"
+    write_wav(path, seconds=0.001, rate=16000)
+    data = peaks(path, buckets=4000)
+    assert 1 <= len(data.peaks) <= 16

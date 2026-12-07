@@ -127,6 +127,7 @@ def _json(
         "language_mic": transcript.language_mic,
         "language_system": transcript.language_system,
         "view": view,
+        "bleed_removed": transcript.bleed_removed,
         "segments": [
             {
                 "track": segment.track,

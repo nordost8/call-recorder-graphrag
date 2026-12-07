@@ -51,6 +51,7 @@ class AudioSettings:
 @dataclass
 class DialogueSettings:
     merge_gap_s: float = 0.8
+    drop_mic_bleed: bool = True
 
 
 @dataclass
@@ -112,6 +113,7 @@ _ENV_KEYS: dict[str, str] = {
     "DICTAPHONE_KEEP_WAV": "audio.keep_wav",
     "DICTAPHONE_OPUS_BITRATE": "audio.opus_bitrate",
     "DICTAPHONE_MERGE_GAP_S": "dialogue.merge_gap_s",
+    "DICTAPHONE_DROP_MIC_BLEED": "dialogue.drop_mic_bleed",
     "DICTAPHONE_WEBHOOK_URLS": "webhooks.urls",
     "DICTAPHONE_WEBHOOK_SECRET": "webhooks.secret",
     "DICTAPHONE_SUMMARY_PROVIDER": "summary.provider",
@@ -623,7 +625,8 @@ def _dialogue(value: object) -> DialogueSettings:
     gap = raw["merge_gap_s"]
     if isinstance(gap, bool) or not isinstance(gap, (int, float)):
         raise ConfigError("merge_gap_s must be a number")
-    return DialogueSettings(merge_gap_s=float(gap))
+    bleed = raw.get("drop_mic_bleed", True)
+    return DialogueSettings(merge_gap_s=float(gap), drop_mic_bleed=_need_bool(bleed))
 
 
 def _summary(value: object) -> SummarySettings:

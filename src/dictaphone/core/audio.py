@@ -485,49 +485,61 @@ def _wav_data_offset(path: Path) -> tuple[int, int, int] | None:
         return None
 
 
+_CHUNK_FRAMES = 1 << 18
+_PEAK_CACHE: dict[tuple[str, int, int, int], PeakData] = {}
+_PEAK_CACHE_MAX = 64
+
+
 def _peaks_wav(path: Path, info: WavInfo, buckets: int) -> PeakData:
+    """Min/max envelope of a 16-bit WAV.
+
+    Each bucket is folded with the C ``min``/``max`` builtins over the raw
+    interleaved samples, so a multi-channel file shows the envelope of all
+    channels together. Results are cached by path, size, mtime, and bucket count.
+    """
     if info.frames <= 0 or info.sampwidth != 2:
         return PeakData(duration_s=info.duration_s, peaks=[])
+    try:
+        stat = path.stat()
+    except OSError as exc:
+        raise AudioError(f"cannot read {path}: {exc}") from exc
+    key = (str(path), stat.st_size, stat.st_mtime_ns, buckets)
+    cached = _PEAK_CACHE.get(key)
+    if cached is not None:
+        return cached
     per_bucket = max(1, math.ceil(info.frames / buckets))
     envelope: list[list[float]] = []
-    lo = 0
-    hi = 0
-    filled = 0
-    started = False
     try:
         with wave.open(str(path), "rb") as handle:
-            channels = max(1, handle.getnchannels())
-            while True:
-                raw = handle.readframes(8192)
-                if not raw:
-                    break
-                samples = _samples_from_bytes(raw)
-                index = 0
-                total = len(samples)
-                while index + channels <= total:
-                    if channels == 1:
-                        sample = int(samples[index])
-                    else:
-                        frame = samples[index : index + channels]
-                        sample = int(sum(int(item) for item in frame) / channels)
-                    index += channels
-                    if not started:
-                        lo = sample
-                        hi = sample
-                        started = True
-                    else:
-                        lo = min(lo, sample)
-                        hi = max(hi, sample)
-                    filled += 1
-                    if filled >= per_bucket:
-                        envelope.append([lo / _FULL_SCALE, hi / _FULL_SCALE])
-                        started = False
-                        filled = 0
+            remaining = info.frames
+            while remaining > 0:
+                want = min(per_bucket, remaining)
+                lo: int | None = None
+                hi: int | None = None
+                left = want
+                while left > 0:
+                    raw = handle.readframes(min(left, _CHUNK_FRAMES))
+                    if not raw:
+                        remaining = 0
+                        break
+                    samples = _samples_from_bytes(raw)
+                    left -= len(raw) // (2 * max(1, handle.getnchannels()))
+                    if not samples:
+                        continue
+                    chunk_lo = min(samples)
+                    chunk_hi = max(samples)
+                    lo = chunk_lo if lo is None else min(lo, chunk_lo)
+                    hi = chunk_hi if hi is None else max(hi, chunk_hi)
+                if lo is not None and hi is not None:
+                    envelope.append([lo / _FULL_SCALE, hi / _FULL_SCALE])
+                remaining -= want
     except (wave.Error, OSError) as exc:
         raise AudioError(f"cannot read {path}: {exc}") from exc
-    if started:
-        envelope.append([lo / _FULL_SCALE, hi / _FULL_SCALE])
-    return PeakData(duration_s=info.duration_s, peaks=envelope)
+    data = PeakData(duration_s=info.duration_s, peaks=envelope)
+    if len(_PEAK_CACHE) >= _PEAK_CACHE_MAX:
+        _PEAK_CACHE.pop(next(iter(_PEAK_CACHE)))
+    _PEAK_CACHE[key] = data
+    return data
 
 
 def _peaks_stream(

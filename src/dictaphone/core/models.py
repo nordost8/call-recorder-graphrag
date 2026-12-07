@@ -82,6 +82,7 @@ class Transcript:
     language_system: str
     segments: tuple[Segment, ...]
     dialogue: tuple[DialogueTurn, ...]
+    bleed_removed: int = 0
 
 
 @dataclass(frozen=True)

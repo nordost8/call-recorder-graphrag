@@ -443,6 +443,7 @@ def _cmd_transcribe(config: Config, ns: argparse.Namespace) -> int:
                 session_id,
                 options,
                 gap_s=config.dialogue.merge_gap_s,
+                drop_bleed=config.dialogue.drop_mic_bleed,
             )
         except (SessionNotFound, RuntimeError, OSError) as exc:
             print(f"{session_id}: {exc}", file=sys.stderr)

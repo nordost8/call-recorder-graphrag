@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from dictaphone.core.audio import find_track, media_duration
+from dictaphone.core.bleed import drop_bleed as drop_bleed_segments
 from dictaphone.core.config import Config
 from dictaphone.core.dialogue import merge_dialogue
 from dictaphone.core.models import TRACKS, Segment, TrackName, Transcript, Word, speaker_for
@@ -67,6 +68,7 @@ def transcribe_session(
     options: TranscribeOptions,
     *,
     gap_s: float,
+    drop_bleed: bool = False,
     on_progress: Callable[[float], None] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> Transcript:
@@ -110,6 +112,10 @@ def transcribe_session(
             should_cancel=should_cancel,
         )
         segments.extend(_to_segments(track, raw_segments))
+    removed = 0
+    if drop_bleed:
+        paths = {track: path for track, path, _language in tracks}
+        segments, removed = drop_bleed_segments(paths.get("mic"), paths.get("system"), segments)
     dialogue = merge_dialogue(segments, gap_s=gap_s)
     transcript = Transcript(
         session_id=session_id,
@@ -120,6 +126,7 @@ def transcribe_session(
         language_system=options.language_system,
         segments=tuple(segments),
         dialogue=tuple(dialogue),
+        bleed_removed=removed,
     )
     store.save_transcript(transcript, write_sidecar=True)
     if on_progress is not None:

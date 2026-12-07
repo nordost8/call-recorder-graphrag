@@ -108,6 +108,7 @@ class Worker:
                 session_id,
                 options,
                 gap_s=self._config_source().dialogue.merge_gap_s,
+                drop_bleed=self._config_source().dialogue.drop_mic_bleed,
                 on_progress=on_progress,
                 should_cancel=flag.is_set,
             )

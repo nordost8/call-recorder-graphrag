@@ -46,7 +46,11 @@ export async function renderSettings(outlet, ctx) {
       </fieldset>
       <fieldset>
         <legend>${escapeHtml(t("sectionDialogue"))}</legend>
-        ${numberField("merge_gap_s", t("gap"), dialogue.merge_gap_s ?? 0.8, 0, 10, 0.1)}
+        <div class="stack">
+          ${numberField("merge_gap_s", t("gap"), dialogue.merge_gap_s ?? 0.8, 0, 10, 0.1)}
+          ${checkField("drop_mic_bleed", t("dropBleed"), dialogue.drop_mic_bleed !== false)}
+          <p class="fine">${escapeHtml(t("dropBleedHint"))}</p>
+        </div>
       </fieldset>
       <fieldset>
         <legend>${escapeHtml(t("sectionWebhooks"))}</legend>
@@ -101,7 +105,10 @@ export async function renderSettings(outlet, ctx) {
         keep_wav: data.get("keep_wav") === "on",
         opus_bitrate: String(data.get("opus_bitrate") || "32k"),
       },
-      dialogue: { merge_gap_s: Number(data.get("merge_gap_s") || 0.8) },
+      dialogue: {
+        merge_gap_s: Number(data.get("merge_gap_s") || 0.8),
+        drop_mic_bleed: data.get("drop_mic_bleed") === "on",
+      },
       webhooks: {
         urls: String(data.get("webhook_urls") || "")
           .split("\n")

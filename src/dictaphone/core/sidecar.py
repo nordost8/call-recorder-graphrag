@@ -66,6 +66,7 @@ def read_transcript(folder: Path) -> Transcript | None:
         language_system=_str(data.get("language_system"), "auto"),
         segments=tuple(segments),
         dialogue=dialogue,
+        bleed_removed=max(0, int(_float(data.get("bleed_removed")))),
     )
 
 
