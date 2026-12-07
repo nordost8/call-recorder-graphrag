@@ -237,18 +237,18 @@ The author already has a working capture system for macOS and commits to adding 
 
 ## Comparison
 
-These notes follow the public shape of each project. They are not a benchmark.
+Open-source tools that record both sides of a call, as each project describes itself on its GitHub page (checked December 2026). This is not a benchmark, and "—" means the project page did not say.
 
-| | Dictaphone | Meetily | VoiceFlow | meetingrec | oat |
-|---|---|---|---|---|---|
-| Form | server plus agent, web panel | Tauri app | desktop app | Linux recorder | terminal |
-| Systems | Linux tested; Windows capture untested; macOS capture on the roadmap | Windows, macOS; Linux from source | Windows and Linux | Linux, PipeWire | wherever the terminal runs |
-| Tracks | microphone and system audio, separate files | — | dictation and meetings | two FLAC tracks | — |
-| Transcription | local faster-whisper, one language per track | — | — | German-first | Groq API |
-| Summaries | Ollama or Anthropic, off by default | — | — | Claude | — |
-| Integration | REST API, webhooks, MCP | — | — | — | MCP server |
+| Project | Platforms | Capture | Transcription | Extras |
+|---|---|---|---|---|
+| **Dictaphone** | Linux (tested); Windows agent untested; macOS on the roadmap | mic and system as two WAV files | local faster-whisper, one language per track, bleed removal | web panel, REST API, SSE, webhooks, MCP, split server/agent |
+| [Meetily](https://github.com/Zackriya-Solutions/meetily) | Windows, macOS, Linux | desktop app, no meeting bot | on-device Whisper or Parakeet, speaker diarization | meeting notes |
+| [VoiceFlow](https://github.com/infiniV/VoiceFlow) | Windows, Linux | hotkey dictation and long meetings with system audio | Whisper | bring-your-own-LLM summaries |
+| [oat](https://github.com/matheuscamposmt/oat) | Linux | terminal, mic and system as two streams | Groq Whisper API (cloud) | MCP server for Claude Code |
+| [meeting-recorder](https://github.com/mhueni-conteo/meeting-recorder) | Linux (PulseAudio or PipeWire) | mic and system as two FLAC files | faster-whisper, one speaker-labelled transcript | — |
+| [meetingrec](https://github.com/gandolphm/meetingrec) | macOS | two tracks (mic.wav, system.wav) | — | Claude Code turns recordings into Obsidian notes |
 
-Cells left as "—" are things this README does not claim about that project.
+What Dictaphone adds to that set: the recorder and the transcription server can run on different machines, the panel works from a phone, and everything is reachable over a documented HTTP API.
 
 ## Privacy
 
