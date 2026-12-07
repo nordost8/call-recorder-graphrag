@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import cast
 
 from fastapi import APIRouter, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -311,12 +312,29 @@ async def _write_uploads(
             continue
         name = _stored_name(track, upload.filename or "")
         folder.mkdir(parents=True, exist_ok=True)
-        payload = await upload.read()
-        if not payload:
+        written = await run_in_threadpool(_copy_upload, upload, folder / name)
+        if written == 0:
             raise HTTPException(status_code=400, detail=f"{track} is empty")
-        (folder / name).write_bytes(payload)
         saved.append(name)
     return saved
+
+
+def _copy_upload(upload: UploadFile, dest: Path) -> int:
+    """Stream the spooled upload to ``dest`` in 1 MiB chunks; return the byte count.
+
+    A long call is about 1 GB of stereo WAV, so the file is never read into
+    memory, and the copy runs off the event loop so SSE keeps flowing.
+    """
+    upload.file.seek(0)
+    written = 0
+    with dest.open("wb") as handle:
+        while True:
+            chunk = upload.file.read(1 << 20)
+            if not chunk:
+                break
+            handle.write(chunk)
+            written += len(chunk)
+    return written
 
 
 def _stored_name(track: str, filename: str) -> str:
