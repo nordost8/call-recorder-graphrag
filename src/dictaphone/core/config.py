@@ -46,6 +46,7 @@ class AudioSettings:
     auto_compress: bool = False
     keep_wav: bool = True
     opus_bitrate: str = "32k"
+    auto_stop_silence_min: int = 15
 
 
 @dataclass
@@ -112,6 +113,7 @@ _ENV_KEYS: dict[str, str] = {
     "DICTAPHONE_AUTO_COMPRESS": "audio.auto_compress",
     "DICTAPHONE_KEEP_WAV": "audio.keep_wav",
     "DICTAPHONE_OPUS_BITRATE": "audio.opus_bitrate",
+    "DICTAPHONE_AUTO_STOP_SILENCE_MIN": "audio.auto_stop_silence_min",
     "DICTAPHONE_MERGE_GAP_S": "dialogue.merge_gap_s",
     "DICTAPHONE_DROP_MIC_BLEED": "dialogue.drop_mic_bleed",
     "DICTAPHONE_WEBHOOK_URLS": "webhooks.urls",
@@ -489,6 +491,8 @@ def _as_int(key: str, raw: object) -> int:
         raise ConfigError("port must be between 1 and 65535")
     if key == "beam_size" and not 1 <= value <= 10:
         raise ConfigError("beam_size must be between 1 and 10")
+    if key == "auto_stop_silence_min" and not 0 <= value <= 600:
+        raise ConfigError("auto_stop_silence_min must be between 0 and 600")
     if key == "vad_min_silence_ms" and not 0 <= value <= 5000:
         raise ConfigError("vad_min_silence_ms must be between 0 and 5000")
     return value
@@ -554,6 +558,8 @@ def _from_tree(tree: Mapping[str, object], path: Path) -> Config:
         raise ConfigError("port must be between 1 and 65535")
     if not 1 <= config.transcription.beam_size <= 10:
         raise ConfigError("beam_size must be between 1 and 10")
+    if not 0 <= config.audio.auto_stop_silence_min <= 600:
+        raise ConfigError("auto_stop_silence_min must be between 0 and 600")
     if not 0 <= config.transcription.vad_min_silence_ms <= 5000:
         raise ConfigError("vad_min_silence_ms must be between 0 and 5000")
     if not 0.0 <= config.dialogue.merge_gap_s <= 30.0:
@@ -618,6 +624,7 @@ def _audio(value: object) -> AudioSettings:
         auto_compress=_need_bool(raw["auto_compress"]),
         keep_wav=_need_bool(raw["keep_wav"]),
         opus_bitrate=_need_str(raw["opus_bitrate"]),
+        auto_stop_silence_min=_need_int(raw.get("auto_stop_silence_min", 15)),
     )
 
 

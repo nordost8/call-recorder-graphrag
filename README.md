@@ -11,6 +11,7 @@ Audio stays in a directory you choose. There is no account and no telemetry.
 - Two tracks, written as separate WAV files, then optionally compressed to Opus with the WAV kept or removed.
 - Local transcription with faster-whisper. Model, device, compute type, beam size, and VAD are settings.
 - A language per track, so one side can be Ukrainian and the other left on auto-detect.
+- A forgotten recording stops by itself after 15 minutes of silence on both tracks (`audio.auto_stop_silence_min`, 0 turns it off).
 - Speaker-bleed removal for calls without headphones. When the microphone only hears the other side through the speakers, those lines are dropped from "Me" instead of showing the conversation twice. Detection is acoustic (the system track is much louder and the loudness envelopes move together), so your own words said over the other person are kept. On by default; `dialogue.drop_mic_bleed`.
 - Dialogue merge from the two tracks. Consecutive lines from the same speaker join when the gap is under the configured threshold (default 0.8 s).
 - Web panel: record, library with highlighted search snippets, session player, settings. Ukrainian and English. Light and dark follow the system theme.
@@ -177,6 +178,7 @@ The file is `$XDG_CONFIG_HOME/dictaphone/config.toml` (default `~/.config/dictap
 | `audio.auto_compress` | false | `DICTAPHONE_AUTO_COMPRESS` |
 | `audio.keep_wav` | true | `DICTAPHONE_KEEP_WAV` |
 | `audio.opus_bitrate` | `32k` | `DICTAPHONE_OPUS_BITRATE` |
+| `audio.auto_stop_silence_min` | `15` | `DICTAPHONE_AUTO_STOP_SILENCE_MIN` |
 | `dialogue.merge_gap_s` | `0.8` | `DICTAPHONE_MERGE_GAP_S` |
 | `dialogue.drop_mic_bleed` | `true` | `DICTAPHONE_DROP_MIC_BLEED` |
 | `webhooks.urls` | empty | `DICTAPHONE_WEBHOOK_URLS` (comma-separated) |

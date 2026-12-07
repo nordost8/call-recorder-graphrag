@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import os
+import select
 import shutil
 import signal
 import subprocess
@@ -39,6 +41,7 @@ from dictaphone.core.config import (
 from dictaphone.core.export import ExportFormat, ExportView, export_transcript
 from dictaphone.core.lifecycle import after_session_saved
 from dictaphone.core.sidecar import write_meta
+from dictaphone.core.silence import SilenceWatch
 from dictaphone.core.store import SessionNotFound, Store
 from dictaphone.core.timeutil import now_iso, parse_age
 from dictaphone.server.app import create_app
@@ -226,6 +229,7 @@ def _cmd_up(config: Config, ns: argparse.Namespace) -> int:
         spool_dir=config.state_dir / "spool",
         local=True,
         name="local",
+        auto_stop_silence_s=config.audio.auto_stop_silence_min * 60.0,
     )
     agent.register()
     stop = threading.Event()
@@ -274,6 +278,7 @@ def _cmd_agent(config: Config, ns: argparse.Namespace) -> int:
         spool_dir=config.state_dir / "spool",
         local=False,
         name="remote",
+        auto_stop_silence_s=config.audio.auto_stop_silence_min * 60.0,
     )
     stop = threading.Event()
 
@@ -343,7 +348,12 @@ def _run_capture(
     died = False
     try:
         if seconds is None:
-            input("\n  ↵ Натисни ENTER, щоб зупинити запис...")
+            limit_s = config.audio.auto_stop_silence_min * 60.0
+            if limit_s > 0:
+                minutes = config.audio.auto_stop_silence_min
+                print(f"  (авто-стоп після {minutes} хв тиші на обох доріжках)")
+            if _wait_enter_or_silence(capture, SilenceWatch(limit_s)):
+                print("\n  ■ Довга тиша на обох доріжках, запис зупинено автоматично.")
         else:
             print(f"\n  (авто-стоп через {seconds} c)")
             died = _wait_seconds(capture, seconds)
@@ -386,6 +396,33 @@ def _run_capture(
         print("ПОМИЛКА: запис зупинився раніше часу", file=sys.stderr)
         return 1
     return 0
+
+
+def _wait_enter_or_silence(capture: RunningCapture, watch: SilenceWatch) -> bool:
+    """Block until ENTER, a dead recorder, or the silence limit. True on silence.
+
+    Without a usable ``select`` on stdin (Windows consoles, pipes) this falls
+    back to a plain ``input()`` and the silence watch is not applied.
+    """
+    prompt = "\n  ↵ Натисни ENTER, щоб зупинити запис..."
+    if watch.limit_s <= 0 or os.name != "posix" or not sys.stdin.isatty():
+        input(prompt)
+        return False
+    print(prompt, end="", flush=True)
+    watch_stdin = True
+    while True:
+        if watch_stdin:
+            ready, _w, _x = select.select([sys.stdin], [], [], 1.0)
+            if ready:
+                if sys.stdin.readline():
+                    return False
+                watch_stdin = False  # EOF: only the silence limit can stop it now
+        else:
+            time.sleep(1.0)
+        if capture.unexpected_exit():
+            return False
+        if watch.feed(capture.levels()):
+            return True
 
 
 def _wait_seconds(capture: RunningCapture, seconds: int) -> bool:

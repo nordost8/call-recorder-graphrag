@@ -42,6 +42,7 @@ export async function renderSettings(outlet, ctx) {
           ${checkField("auto_compress", t("autoCompress"), Boolean(audio.auto_compress))}
           ${checkField("keep_wav", t("keepWav"), Boolean(audio.keep_wav))}
           ${textField("opus_bitrate", t("bitrate"), String(audio.opus_bitrate || "32k"))}
+          ${numberField("auto_stop_silence_min", t("autoStop"), audio.auto_stop_silence_min ?? 15, 0, 600, 1)}
         </div>
       </fieldset>
       <fieldset>
@@ -104,6 +105,7 @@ export async function renderSettings(outlet, ctx) {
         auto_compress: data.get("auto_compress") === "on",
         keep_wav: data.get("keep_wav") === "on",
         opus_bitrate: String(data.get("opus_bitrate") || "32k"),
+        auto_stop_silence_min: Math.round(Number(data.get("auto_stop_silence_min") ?? 15)),
       },
       dialogue: {
         merge_gap_s: Number(data.get("merge_gap_s") || 0.8),

@@ -14,6 +14,7 @@ from dictaphone.agent.queue import Outbox, OutboxItem
 from dictaphone.capture.base import CaptureBackend, RunningCapture
 from dictaphone.core.hub import Command
 from dictaphone.core.ids import valid_session_id
+from dictaphone.core.silence import SilenceWatch
 
 
 class Agent:
@@ -29,6 +30,7 @@ class Agent:
         spool_dir: Path,
         local: bool,
         name: str = "dictaphone",
+        auto_stop_silence_s: float = 0.0,
     ) -> None:
         self._backend = backend
         self._control = control
@@ -43,6 +45,7 @@ class Agent:
         self._session_id = ""
         self._title = ""
         self._lock = threading.Lock()
+        self._silence = SilenceWatch(auto_stop_silence_s)
 
     def register(self) -> str:
         self.agent_id = self._control.register(self._name, self._backend.name)
@@ -52,7 +55,10 @@ class Agent:
         """Post levels if a recording is open, then handle queued commands."""
         capture = self._capture
         if capture is not None:
-            self._control.post_levels(capture.levels())
+            levels = capture.levels()
+            self._control.post_levels(levels)
+            if self._silence.feed(levels):
+                self._stop_and_deliver()
         for command in self._control.poll(timeout):
             self._handle(command)
 
@@ -101,6 +107,7 @@ class Agent:
             self._folder = folder
             self._session_id = command.session_id
             self._title = command.title or command.session_id
+        self._silence.reset()
         self._control.post_activity("recording", command.session_id)
 
     def _stop_and_deliver(self) -> None:
