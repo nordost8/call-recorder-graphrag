@@ -1,0 +1,88 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dictaphone"
+version = "1.0.0a1"
+description = "Two-track call recorder with local transcription and a REST API"
+readme = "README.md"
+requires-python = ">=3.11"
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "httpx>=0.27",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "faster-whisper>=1.1.0",
+    "av>=11,<19",
+    "nvidia-cublas-cu12",
+    "nvidia-cudnn-cu12",
+]
+cpu = [
+    "faster-whisper>=1.1.0",
+    "av>=11,<19",
+]
+mcp = [
+    "mcp>=1.2",
+]
+windows = [
+    "PyAudioWPatch>=0.2.12.6",
+]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[project.scripts]
+dictaphone = "dictaphone.cli:console_entry"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dictaphone"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src/dictaphone" = "dictaphone"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+# Ukrainian UI strings use Cyrillic letters that look like Latin ones.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/dictaphone/server/api.py" = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+mypy_path = "src"
+explicit_package_bases = true
+packages = ["dictaphone"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-m 'not integration'"
+markers = [
+    "integration: GPU and real-model tests, skipped by default",
+]
