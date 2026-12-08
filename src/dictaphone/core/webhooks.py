@@ -26,7 +26,13 @@ import httpx
 
 _LOG = logging.getLogger(__name__)
 
-EVENTS = ("session.created", "recording.finished", "transcript.ready", "summary.ready")
+EVENTS = (
+    "session.created",
+    "recording.finished",
+    "transcript.ready",
+    "summary.ready",
+    "graph.ready",
+)
 
 SIGNATURE_HEADER = "X-Dictaphone-Signature"
 EVENT_HEADER = "X-Dictaphone-Event"

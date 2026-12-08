@@ -1,6 +1,7 @@
 import { escapeHtml, get } from "./api.js";
 import { openEvents } from "./events.js";
 import { createI18n } from "./i18n.js";
+import { renderGraph } from "./graph.js";
 import { renderLibrary } from "./library.js";
 import { renderRecord } from "./record.js";
 import { renderSession } from "./session.js";
@@ -19,6 +20,7 @@ function route() {
   const parts = raw.split("/").filter(Boolean);
   if (parts[0] === "library") return { name: "library" };
   if (parts[0] === "settings") return { name: "settings" };
+  if (parts[0] === "graph") return { name: "graph", id: parts[1] ? decodeURIComponent(parts[1]) : "" };
   if (parts[0] === "session" && parts[1]) {
     return { name: "session", id: decodeURIComponent(parts[1]) };
   }
@@ -42,6 +44,7 @@ function shell(page) {
         <nav class="nav" aria-label="Dictaphone">
           ${item("record", "#/record")}
           ${item("library", "#/library")}
+          ${item("graph", "#/graph")}
           ${item("settings", "#/settings")}
         </nav>
         <div class="lang" role="group" aria-label="${escapeHtml(t("settings"))}">
@@ -106,6 +109,7 @@ async function draw() {
     let next = () => {};
     if (page.name === "library") next = await renderLibrary(outlet, ctx);
     else if (page.name === "settings") next = await renderSettings(outlet, ctx);
+    else if (page.name === "graph") next = await renderGraph(outlet, ctx, page.id || "");
     else if (page.name === "session") next = await renderSession(outlet, ctx, page.id);
     else next = await renderRecord(outlet, ctx);
     if (token === drawing) cleanup = next || (() => {});

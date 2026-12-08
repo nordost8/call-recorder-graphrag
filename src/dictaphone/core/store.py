@@ -468,7 +468,12 @@ class Store:
         match = fts_query(query)
         if match is None:
             return []
+        return self.search_match(match, limit=limit, ranked=False)
+
+    def search_match(self, match: str, *, limit: int = 50, ranked: bool = True) -> list[SearchHit]:
+        """Run a prepared FTS5 expression. ``ranked`` orders by BM25, best first."""
         limit = max(1, min(limit, 200))
+        order = "ORDER BY rank" if ranked else ""
         sql = """
             SELECT segments.id AS id, segments.session_id AS session_id,
                    segments.track AS track, segments.speaker AS speaker,
@@ -478,13 +483,14 @@ class Store:
             FROM segments_fts
             JOIN segments ON segments.id = segments_fts.rowid
             WHERE segments_fts MATCH ?
+            {order}
             LIMIT ?
         """
         with self._lock, self._connect() as conn:
             try:
-                rows = conn.execute(sql, (match, limit)).fetchall()
+                rows = conn.execute(sql.format(order=order), (match, limit)).fetchall()
             except sqlite3.OperationalError:
-                _LOG.warning("fts query failed for %r", query, exc_info=True)
+                _LOG.warning("fts query failed for %r", match, exc_info=True)
                 return []
         hits: list[SearchHit] = []
         for row in rows:

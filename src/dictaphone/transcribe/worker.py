@@ -119,6 +119,7 @@ class Worker:
             )
             self._publish("transcript.ready", {"id": session_id, "job_id": job_id})
             self._maybe_summarize(session_id)
+            self._maybe_graph(session_id)
         except TranscriptionCancelled:
             self._store.finish_job(job_id, status="cancelled", progress=0.0, error=None)
             self._publish(
@@ -165,3 +166,31 @@ class Worker:
             _LOG.warning("could not write summary.md for %s", session_id, exc_info=True)
             return
         self._publish("summary.ready", {"id": session_id})
+
+    def _maybe_graph(self, session_id: str) -> None:
+        """Add the session to the knowledge graph when a provider is configured."""
+        settings = self._config_source().summary
+        if settings.provider == "off" or not settings.graph:
+            return
+        from dictaphone.graph.extract import ExtractionError
+        from dictaphone.graph.service import GraphUnavailable, index_session, make_complete
+        from dictaphone.graph.store import graph_for
+        from dictaphone.summary import SummaryError
+
+        try:
+            complete, model = make_complete(settings)
+            record = index_session(
+                self._store,
+                graph_for(self._store.state_dir),
+                session_id,
+                complete,
+                model=model,
+            )
+        except (GraphUnavailable, ExtractionError, SummaryError):
+            _LOG.warning("knowledge graph failed for %s", session_id, exc_info=True)
+            return
+        if record is not None:
+            self._publish(
+                "graph.ready",
+                {"id": session_id, "entities": record.entities, "facts": record.facts},
+            )

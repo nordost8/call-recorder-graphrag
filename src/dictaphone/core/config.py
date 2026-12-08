@@ -70,6 +70,8 @@ class SummarySettings:
     provider: str = "off"
     model: str = ""
     prompt: str = ""
+    # Build the knowledge graph after each transcript (same provider and model).
+    graph: bool = True
 
 
 @dataclass
@@ -123,6 +125,7 @@ _ENV_KEYS: dict[str, str] = {
     "DICTAPHONE_SUMMARY_PROVIDER": "summary.provider",
     "DICTAPHONE_SUMMARY_MODEL": "summary.model",
     "DICTAPHONE_SUMMARY_PROMPT": "summary.prompt",
+    "DICTAPHONE_SUMMARY_GRAPH": "summary.graph",
 }
 
 _DEVICES = {"auto", "cpu", "cuda"}
@@ -440,7 +443,10 @@ def _coerce(key: str, raw: object, prototype: object) -> object:
         return _as_str_list(key, raw)
     else:
         raise ConfigError(f"cannot set {key}")
-    _validate_choice(key, text)
+    # "model" is ambiguous here: summary.model is a provider model name such as
+    # "qwen2.5:7b". The transcription model is checked strictly in _from_tree.
+    if key != "model":
+        _validate_choice(key, text)
     return text
 
 
@@ -652,6 +658,7 @@ def _summary(value: object) -> SummarySettings:
         provider=_need_str(raw["provider"]),
         model=_need_str(raw["model"]),
         prompt=_need_str(raw["prompt"]),
+        graph=_need_bool(raw.get("graph", True)),
     )
 
 

@@ -92,6 +92,10 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_mcp(config, ns)
         if command == "install-desktop":
             return _cmd_install_desktop()
+        if command == "graph":
+            return _cmd_graph(config, ns)
+        if command == "ask":
+            return _cmd_ask(config, ns)
     except ConfigError as exc:
         print(f"config: {exc}", file=sys.stderr)
         return 2
@@ -184,6 +188,19 @@ def _parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser("mcp", parents=[common], help="MCP server over stdio")
     mcp.add_argument("--server", default=None, help="Dictaphone base URL")
     mcp.add_argument("--token", default=None, help="bearer token when the server requires one")
+
+    graph = sub.add_parser("graph", parents=[common], help="knowledge graph of the calls")
+    graph.add_argument("action", choices=("build", "entities", "show", "tasks"))
+    graph.add_argument("target", nargs="*", help="session ids (build) or entity id (show)")
+    graph.add_argument("--force", action="store_true", help="re-extract unchanged sessions")
+    graph.add_argument("--query", "-q", default="")
+    graph.add_argument("--limit", type=int, default=30)
+    graph.add_argument("--model", default=None, help="override summary.model")
+
+    ask = sub.add_parser("ask", parents=[common], help="ask a question about past calls")
+    ask.add_argument("question", nargs="+")
+    ask.add_argument("--context", action="store_true", help="print the retrieved context")
+    ask.add_argument("--no-llm", action="store_true", help="retrieve only, do not answer")
 
     sub.add_parser(
         "install-desktop",
@@ -694,6 +711,115 @@ def _cmd_doctor(config: Config, ns: argparse.Namespace) -> int:
     if _flag(ns, "typecheck") and not _typecheck():
         ok = False
     return 0 if ok else 1
+
+
+def _cmd_graph(config: Config, ns: argparse.Namespace) -> int:
+    from dictaphone.graph.extract import ExtractionError
+    from dictaphone.graph.service import (
+        GraphUnavailable,
+        index_session,
+        make_complete,
+        pending_sessions,
+    )
+    from dictaphone.graph.store import EntityNotFound, graph_for
+    from dictaphone.graph.text import format_clock
+    from dictaphone.summary import SummaryError
+
+    store = Store.open(config)
+    graph = graph_for(config.state_dir)
+    action = _text(ns, "action")
+    targets: list[str] = list(getattr(ns, "target", []) or [])
+    limit = _int(ns, "limit", 30)
+    if action == "build":
+        try:
+            complete, model = make_complete(config.summary, model=_text(ns, "model"))
+        except GraphUnavailable as exc:
+            print(f"graph: {exc}", file=sys.stderr)
+            return 2
+        ids = targets or pending_sessions(store, graph)
+        if not ids:
+            print("every transcribed session is already in the graph")
+            return 0
+        failed = 0
+        for number, session_id in enumerate(ids, start=1):
+            started = time.monotonic()
+            try:
+                record = index_session(
+                    store, graph, session_id, complete, model=model, force=_flag(ns, "force")
+                )
+            except (ExtractionError, SummaryError) as exc:
+                failed += 1
+                print(f"[{number}/{len(ids)}] {session_id}: failed: {exc}", file=sys.stderr)
+                continue
+            took = time.monotonic() - started
+            if record is None:
+                print(f"[{number}/{len(ids)}] {session_id}: no transcript")
+            else:
+                print(
+                    f"[{number}/{len(ids)}] {session_id}: "
+                    f"{record.entities} entities, {record.facts} facts ({took:.0f}s)"
+                )
+        stats = graph.stats()
+        print(
+            f"graph: {stats['entities']} entities, {stats['facts']} facts, "
+            f"{stats['sessions']} sessions"
+        )
+        return 1 if failed else 0
+    if action == "entities":
+        for entity in graph.list_entities(query=_text(ns, "query"), limit=limit):
+            print(
+                f"{entity.id:5}  {entity.kind:12}  {entity.sessions:3} calls  "
+                f"{entity.name}" + (f"  ({', '.join(entity.aliases)})" if entity.aliases else "")
+            )
+        return 0
+    if action == "show":
+        if not targets or not targets[0].isdigit():
+            print("pass an entity id (see: dictaphone graph entities)", file=sys.stderr)
+            return 2
+        try:
+            entity = graph.entity(int(targets[0]))
+        except EntityNotFound:
+            print(f"entity not found: {targets[0]}", file=sys.stderr)
+            return 1
+        print(f"{entity.name}  [{entity.kind}]  {entity.sessions} calls")
+        if entity.description:
+            print(entity.description)
+        for fact in graph.facts_for_entity(entity.id, limit=limit):
+            print(f"  {fact.said_on[:10]} {fact.session_id} {format_clock(fact.at_s)}  {fact.text}")
+        return 0
+    for fact in graph.tasks(limit=limit):
+        due = f"  (due: {fact.due})" if fact.due else ""
+        print(f"{fact.said_on[:10]} {fact.session_id} {format_clock(fact.at_s)}  {fact.text}{due}")
+    return 0
+
+
+def _cmd_ask(config: Config, ns: argparse.Namespace) -> int:
+    from dictaphone.graph.service import (
+        GraphUnavailable,
+        ask,
+        make_answerer,
+        render_context,
+    )
+    from dictaphone.graph.store import graph_for
+
+    question = " ".join(getattr(ns, "question", []) or [])
+    store = Store.open(config)
+    complete = None
+    if not _flag(ns, "no_llm"):
+        try:
+            complete = make_answerer(config.summary)
+        except GraphUnavailable as exc:
+            print(f"(no answer: {exc}; showing the retrieved context)", file=sys.stderr)
+    result = ask(graph_for(config.state_dir), store, question, complete)
+    titles = {item.session_id: item.session_id for item in result.context}
+    if result.answer:
+        print(result.answer)
+        print()
+    elif result.error:
+        print(f"no answer: {result.error}", file=sys.stderr)
+    if _flag(ns, "context") or not result.answer:
+        print(render_context(result.context, titles))
+    return 0 if result.context else 1
 
 
 def _cmd_mcp(config: Config, ns: argparse.Namespace) -> int:

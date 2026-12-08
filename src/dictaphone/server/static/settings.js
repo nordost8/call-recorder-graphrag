@@ -70,6 +70,7 @@ export async function renderSettings(outlet, ctx) {
             ["anthropic", "Anthropic"],
           ], String(summary.provider || "off"))}
           ${textField("summary_model", t("summaryModel"), String(summary.model || ""))}
+          ${checkField("summary_graph", t("summaryGraph"), summary.graph !== false)}
           ${textArea("summary_prompt", t("summaryPrompt"), String(summary.prompt || ""))}
           <p class="fine">${escapeHtml(t("summaryPromptHint"))}</p>
         </div>
@@ -122,6 +123,7 @@ export async function renderSettings(outlet, ctx) {
         provider: String(data.get("summary_provider") || "off"),
         model: String(data.get("summary_model") || ""),
         prompt: String(data.get("summary_prompt") || ""),
+        graph: data.get("summary_graph") === "on",
       },
     };
     try {

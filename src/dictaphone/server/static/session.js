@@ -138,6 +138,20 @@ export async function renderSession(outlet, ctx, id) {
   audio.addEventListener("timeupdate", onTime);
   audio.addEventListener("loadedmetadata", onTime);
 
+  // Deep link from the graph page: #/session/<id>?t=<seconds>
+  const startAt = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("t"));
+  if (Number.isFinite(startAt) && startAt > 0) {
+    const jump = () => {
+      audio.currentTime = startAt;
+      paint();
+      const index = activeIndex(turns, startAt);
+      follow(false);
+      if (index >= 0) dialogue.querySelectorAll(".line")[index]?.scrollIntoView({ block: "center" });
+    };
+    if (audio.readyState >= 1) jump();
+    else audio.addEventListener("loadedmetadata", jump, { once: true });
+  }
+
   dialogue.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target.closest("[data-start]") : null;
     if (!(target instanceof HTMLElement)) return;

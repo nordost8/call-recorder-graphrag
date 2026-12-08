@@ -114,17 +114,30 @@ def build_client(
     environ: Mapping[str, str] | None = None,
     *,
     post: Post | None = None,
+    json_mode: bool = False,
+    max_tokens: int = 1024,
+    timeout: float = 120.0,
 ) -> SummaryClient:
-    """Build the client for ``settings.provider``."""
+    """Build the client for ``settings.provider``.
+
+    ``json_mode`` asks Ollama for strict JSON and a larger context window; the
+    knowledge graph uses it. Anthropic follows the JSON instruction in the prompt.
+    """
     env = os.environ if environ is None else environ
     if settings.provider == "ollama":
         host = env.get("OLLAMA_HOST", "").strip() or "http://127.0.0.1:11434"
-        return OllamaClient(base_url=host, post=post)
+        return OllamaClient(
+            base_url=host,
+            post=post,
+            timeout=timeout,
+            json_mode=json_mode,
+            num_ctx=8192 if json_mode else 0,
+        )
     if settings.provider == "anthropic":
         key = env.get("ANTHROPIC_API_KEY", "").strip()
         if not key:
             raise SummaryError("ANTHROPIC_API_KEY is not set")
-        return AnthropicClient(api_key=key, post=post)
+        return AnthropicClient(api_key=key, post=post, timeout=timeout, max_tokens=max_tokens)
     raise SummaryError(f"unknown summary provider {settings.provider!r}")
 
 
@@ -150,20 +163,30 @@ class OllamaClient:
         base_url: str = "http://127.0.0.1:11434",
         post: Post | None = None,
         timeout: float = 120.0,
+        json_mode: bool = False,
+        num_ctx: int = 0,
     ) -> None:
         self._base = base_url.rstrip("/")
         self._post = post or _http_post
         self._timeout = timeout
+        self._json_mode = json_mode
+        self._num_ctx = num_ctx
 
     def complete(self, prompt: str, model: str) -> str:
+        payload: dict[str, object] = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+        }
+        if self._json_mode:
+            payload["format"] = "json"
+        if self._num_ctx > 0:
+            # Ollama's default context is small; a long prompt is cut silently.
+            payload["options"] = {"num_ctx": self._num_ctx}
         data = self._post(
             f"{self._base}/api/chat",
             {"Content-Type": "application/json"},
-            {
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "stream": False,
-            },
+            payload,
             self._timeout,
         )
         message = data.get("message")
@@ -184,10 +207,12 @@ class AnthropicClient:
         api_key: str,
         post: Post | None = None,
         timeout: float = 120.0,
+        max_tokens: int = 1024,
     ) -> None:
         self._api_key = api_key
         self._post = post or _http_post
         self._timeout = timeout
+        self._max_tokens = max_tokens
 
     def complete(self, prompt: str, model: str) -> str:
         data = self._post(
@@ -199,21 +224,27 @@ class AnthropicClient:
             },
             {
                 "model": model,
-                "max_tokens": 1024,
+                "max_tokens": self._max_tokens,
                 "messages": [{"role": "user", "content": prompt}],
             },
             self._timeout,
         )
+        if data.get("stop_reason") == "refusal":
+            raise SummaryError("anthropic declined the request")
         content = data.get("content")
         if not isinstance(content, list) or not content:
             raise SummaryError("anthropic response has no content")
-        first = content[0]
-        if not isinstance(first, Mapping):
-            raise SummaryError("anthropic response has no content")
-        text = first.get("text")
-        if not isinstance(text, str):
+        # Current models may put a thinking block first; only text blocks count.
+        parts = [
+            block["text"]
+            for block in content
+            if isinstance(block, Mapping)
+            and block.get("type", "text") == "text"
+            and isinstance(block.get("text"), str)
+        ]
+        if not parts:
             raise SummaryError("anthropic response has no text")
-        return text
+        return "".join(parts)
 
 
 def _http_post(

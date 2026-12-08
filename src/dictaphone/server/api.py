@@ -26,6 +26,19 @@ from dictaphone.core.models import TRACKS, Levels, Session, TrackName
 from dictaphone.core.sidecar import write_meta
 from dictaphone.core.store import SessionNotFound, Store
 from dictaphone.core.timeutil import now_iso
+from dictaphone.graph.extract import ExtractionError
+from dictaphone.graph.service import (
+    GraphUnavailable,
+    answer_json,
+    ask,
+    entity_json,
+    fact_json,
+    index_session,
+    make_answerer,
+    make_complete,
+    pending_sessions,
+)
+from dictaphone.graph.store import EntityNotFound, graph_for
 from dictaphone.server.events import format_sse, wait_frame
 from dictaphone.server.files import audio_response
 from dictaphone.server.serialize import (
@@ -242,6 +255,7 @@ def delete_session(session_id: str, request: Request) -> Response:
         store.delete(session_id)
     except SessionNotFound:
         raise HTTPException(status_code=404, detail="session not found") from None
+    graph_for(store.state_dir).forget_session(session_id)
     _deps(request).emit("session", {"change": "deleted", "id": session_id})
     return Response(status_code=204)
 
@@ -760,3 +774,180 @@ async def events(request: Request) -> StreamingResponse:
             bus.unsubscribe(subscriber)
 
     return StreamingResponse(frames(), media_type="text/event-stream")
+
+
+class AskBody(BaseModel):
+    question: str
+    answer: bool = True
+
+
+class MergeBody(BaseModel):
+    into: int
+
+
+class RenameBody(BaseModel):
+    name: str
+    kind: str | None = None
+
+
+def _graph_session_info(store: Store, ids: set[str]) -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for session_id in ids:
+        session = store.get(session_id)
+        if session is not None:
+            out[session_id] = {"title": session.title, "started_at": session.started_at}
+    return out
+
+
+@_router.get("/graph")
+def graph_overview(request: Request, limit: int = Query(60, ge=1, le=300)) -> dict[str, object]:
+    """The busiest entities and the edges between them, plus index counts."""
+    deps = _deps(request)
+    graph = graph_for(deps.store.state_dir)
+    entities, edges = graph.overview(limit=limit)
+    settings = deps.config().summary
+    return {
+        "stats": graph.stats(),
+        "pending": len(pending_sessions(deps.store, graph)),
+        "enabled": settings.provider != "off" and settings.graph,
+        "provider": settings.provider,
+        "nodes": [entity_json(entity) for entity in entities],
+        "edges": [
+            {"source": e.source, "target": e.target, "weight": e.weight, "label": e.label}
+            for e in edges
+        ],
+    }
+
+
+@_router.get("/graph/entities")
+def graph_entities(
+    request: Request,
+    q: str = "",
+    kind: str = "",
+    limit: int = Query(100, ge=1, le=1000),
+) -> dict[str, object]:
+    graph = graph_for(_deps(request).store.state_dir)
+    found = graph.list_entities(query=q, kind=kind, limit=limit)
+    return {"entities": [entity_json(entity) for entity in found]}
+
+
+@_router.get("/graph/entities/{entity_id}")
+def graph_entity(entity_id: int, request: Request) -> dict[str, object]:
+    """One entity with its facts (newest call first) and its neighbours."""
+    deps = _deps(request)
+    graph = graph_for(deps.store.state_dir)
+    try:
+        entity = graph.entity(entity_id)
+    except EntityNotFound:
+        raise HTTPException(status_code=404, detail="entity not found") from None
+    facts = graph.facts_for_entity(entity_id, limit=200)
+    return {
+        "entity": entity_json(entity),
+        "facts": [fact_json(fact) for fact in facts],
+        "neighbors": [
+            {**entity_json(other), "shared": shared}
+            for other, shared in graph.neighbors(entity_id, limit=20)
+        ],
+        "sessions": _graph_session_info(deps.store, {fact.session_id for fact in facts}),
+    }
+
+
+@_router.post("/graph/entities/{entity_id}/merge")
+def graph_merge(entity_id: int, body: MergeBody, request: Request) -> dict[str, object]:
+    """Fold this entity into ``into``. Its name is kept as an alias."""
+    graph = graph_for(_deps(request).store.state_dir)
+    try:
+        merged = graph.merge(entity_id, body.into)
+    except EntityNotFound:
+        raise HTTPException(status_code=404, detail="entity not found") from None
+    return {"entity": entity_json(merged)}
+
+
+@_router.patch("/graph/entities/{entity_id}")
+def graph_rename(entity_id: int, body: RenameBody, request: Request) -> dict[str, object]:
+    graph = graph_for(_deps(request).store.state_dir)
+    try:
+        renamed = graph.rename(entity_id, body.name, body.kind)
+    except EntityNotFound:
+        raise HTTPException(status_code=404, detail="entity not found") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"entity": entity_json(renamed)}
+
+
+@_router.get("/graph/tasks")
+def graph_tasks(request: Request, limit: int = Query(100, ge=1, le=500)) -> dict[str, object]:
+    """Promises and to-dos found in calls, newest call first."""
+    deps = _deps(request)
+    graph = graph_for(deps.store.state_dir)
+    facts = graph.tasks(limit=limit)
+    return {
+        "tasks": [fact_json(fact) for fact in facts],
+        "sessions": _graph_session_info(deps.store, {fact.session_id for fact in facts}),
+    }
+
+
+@_router.get("/sessions/{session_id}/graph")
+def session_graph(session_id: str, request: Request) -> dict[str, object]:
+    """Facts extracted from one session, in call order."""
+    deps = _deps(request)
+    _require_session(deps.store, session_id)
+    graph = graph_for(deps.store.state_dir)
+    record = graph.indexed(session_id)
+    return {
+        "indexed": None
+        if record is None
+        else {"at": record.indexed_at, "model": record.model, "facts": record.facts},
+        "facts": [fact_json(fact) for fact in graph.facts_for_session(session_id)],
+    }
+
+
+@_router.post("/sessions/{session_id}/graph")
+async def build_session_graph(
+    session_id: str, request: Request, force: bool = False
+) -> dict[str, object]:
+    """Extract (or re-extract) one session into the knowledge graph."""
+    deps = _deps(request)
+    _require_session(deps.store, session_id)
+    if deps.store.transcript_for(session_id) is None:
+        raise HTTPException(status_code=404, detail="transcript not found")
+    try:
+        complete, model = make_complete(deps.config().summary)
+    except GraphUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    graph = graph_for(deps.store.state_dir)
+    try:
+        record = await asyncio.to_thread(
+            index_session, deps.store, graph, session_id, complete, model=model, force=force
+        )
+    except (ExtractionError, SummaryError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if record is None:
+        raise HTTPException(status_code=404, detail="transcript not found")
+    deps.emit("graph.ready", {"id": session_id, "entities": record.entities, "facts": record.facts})
+    return {"session_id": session_id, "entities": record.entities, "facts": record.facts}
+
+
+@_router.post("/ask")
+async def ask_question(body: AskBody, request: Request) -> dict[str, object]:
+    """Answer a question from the graph and the transcripts, with numbered citations.
+
+    With ``answer: false`` (or no LLM provider) only the retrieved context is returned.
+    """
+    deps = _deps(request)
+    question = body.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="question is empty")
+    complete = None
+    if body.answer:
+        try:
+            complete = make_answerer(deps.config().summary)
+        except GraphUnavailable:
+            complete = None
+    graph = graph_for(deps.store.state_dir)
+    result = await asyncio.to_thread(ask, graph, deps.store, question, complete)
+    payload = answer_json(result)
+    payload["sessions"] = _graph_session_info(
+        deps.store, {item.session_id for item in result.context}
+    )
+    return payload

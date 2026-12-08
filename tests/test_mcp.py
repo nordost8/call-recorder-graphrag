@@ -66,11 +66,17 @@ def test_mcp_tools_round_trip(config: Config, store: Store, tmp_path: Path) -> N
                 listed = await mcp.list_tools()
                 names = sorted(tool.name for tool in listed.tools)
                 assert names == [
+                    "ask_calls",
+                    "find_entities",
+                    "get_entity",
                     "get_summary",
                     "get_transcript",
                     "list_sessions",
+                    "list_tasks",
                     "search_transcripts",
                 ]
+                entities = await mcp.call_tool("find_entities", {"query": ""})
+                assert entities.is_error is False
                 sessions = await mcp.call_tool("list_sessions", {"limit": 5})
                 assert sessions.is_error is False
                 assert "Standup" in sessions.content[0].text
