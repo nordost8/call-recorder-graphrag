@@ -19,9 +19,15 @@ from dataclasses import dataclass, field
 from dictaphone.core.config import SummarySettings
 from dictaphone.core.models import Session, Transcript
 from dictaphone.core.store import Store
-from dictaphone.graph.extract import Complete, ExtractionError, dialogue_of, extract
+from dictaphone.graph.extract import (
+    Complete,
+    ExtractionError,
+    dialogue_of,
+    extract,
+    json_object,
+)
 from dictaphone.graph.store import Entity, Fact, GraphStore, IndexedSession
-from dictaphone.graph.text import format_clock, fts_any
+from dictaphone.graph.text import entity_key, format_clock, fts_any
 from dictaphone.summary import SummaryError, build_client, default_model
 
 _LOG = logging.getLogger(__name__)
@@ -34,9 +40,9 @@ ANSWER_PROMPT = """Answer the question from the owner's recorded calls.
 
 "Me" is the owner. Use only the numbered context below. Cite every claim with
 its number in square brackets, like [3]. When facts disagree, the newer call
-wins; say so if it matters. If the context does not answer the question, say
-that plainly instead of guessing. Answer in the language of the question and
-keep it short.
+wins; say so if it matters. When several items answer the question, list
+each one with its date. If the context does not answer the question, say
+that plainly instead of guessing. Keep it short. Answer in {language}.
 
 CONTEXT:
 {context}
@@ -159,19 +165,69 @@ def pending_sessions(store: Store, graph: GraphStore) -> list[str]:
     return [session.id for session in ready]
 
 
+LINK_PROMPT = """Which of the KNOWN entities does the question refer to?
+Names may be in another alphabet or language ("Маркус" is "Marcus").
+Reply with one JSON object: {{"names": ["exact KNOWN name", ...]}}. Use [] when none.
+
+KNOWN: {known}
+
+QUESTION: {question}
+"""
+
+
+def link_entities(
+    graph: GraphStore, question: str, complete: Complete, *, limit: int = 4
+) -> list[Entity]:
+    """Ask the LLM which known entities a question names (cross-language fallback)."""
+    known = graph.known_names(question, limit=150)
+    if not known:
+        return []
+    try:
+        reply = complete(LINK_PROMPT.format(known="; ".join(known), question=question))
+        data = json_object(reply)
+    except (ExtractionError, SummaryError):
+        return []
+    except Exception:  # a transport error only costs the fallback
+        _LOG.warning("entity linking failed", exc_info=True)
+        return []
+    names = data.get("names")
+    found: list[Entity] = []
+    for name in names if isinstance(names, list) else []:
+        if not isinstance(name, str):
+            continue
+        bare = name.split(" (")[0].strip()
+        for entity in graph.list_entities(query=bare, limit=3):
+            if entity_key(entity.name) == entity_key(bare) and entity not in found:
+                found.append(entity)
+                break
+    return found[:limit]
+
+
 def retrieve(
     graph: GraphStore,
     store: Store | None,
     question: str,
+    link: Complete | None = None,
 ) -> tuple[list[ContextItem], list[Entity]]:
-    """Numbered context for ``question``: graph facts first, then transcript lines."""
+    """Numbered context for ``question``: graph facts first, then transcript lines.
+
+    ``link`` is an optional LLM used only when no entity matches by name.
+    """
     entities = graph.match_entities(question, limit=6)
+    if not entities and link is not None:
+        entities = link_entities(graph, question, link)
     scores: dict[int, float] = {}
     for rank, fact_id in enumerate(graph.search_facts(question, limit=30)):
         scores[fact_id] = scores.get(fact_id, 0.0) + 2.0 - rank * 0.05
     for weight, entity in zip((3.0, 2.0, 1.5, 1.0, 1.0, 1.0), entities, strict=False):
         for rank, fact in enumerate(graph.facts_for_entity(entity.id, limit=FACTS_PER_ENTITY)):
             scores[fact.id] = scores.get(fact.id, 0.0) + weight - rank * 0.05
+    # One hop through the call: what else was said in the calls with this
+    # person or company, even when the model did not link the fact to them.
+    for weight, entity in zip((1.2, 0.8), entities, strict=False):
+        for session_id in graph.sessions_of(entity.id, limit=4):
+            for fact in graph.facts_for_session(session_id):
+                scores[fact.id] = scores.get(fact.id, 0.0) + weight
     best = sorted(scores, key=lambda fact_id: -scores[fact_id])[:MAX_CONTEXT_FACTS]
     facts = graph.facts_by_ids(best)
     # Oldest first so "newer wins" reads naturally in the prompt.
@@ -208,7 +264,7 @@ def ask(
 ) -> Answer:
     """Retrieve context and, when ``complete`` is given, have the LLM answer from it."""
     cleaned = " ".join(question.split())[:1000]
-    items, entities = retrieve(graph, store, cleaned)
+    items, entities = retrieve(graph, store, cleaned, complete)
     result = Answer(question=cleaned, answer=None, context=items, entities=entities)
     if complete is None:
         return result
@@ -217,7 +273,11 @@ def ask(
         result.error = "nothing in the recordings matches this question"
         return result
     titles = _titles(store, {item.session_id for item in items})
-    prompt = ANSWER_PROMPT.format(context=render_context(items, titles), question=cleaned)
+    prompt = ANSWER_PROMPT.format(
+        context=render_context(items, titles),
+        question=cleaned,
+        language=question_language(cleaned),
+    )
     try:
         result.answer = complete(prompt).strip() or None
     except (SummaryError, ExtractionError) as exc:
@@ -226,6 +286,17 @@ def ask(
         _LOG.warning("graph answer failed", exc_info=True)
         result.error = f"LLM call failed: {exc}"
     return result
+
+
+def question_language(question: str) -> str:
+    """The language to answer in, from the script of the question."""
+    cyrillic = sum(1 for ch in question if "\u0400" <= ch <= "\u04ff")
+    latin = sum(1 for ch in question if ch.isascii() and ch.isalpha())
+    if cyrillic > latin:
+        return "Ukrainian" if any(ch in "іїєґІЇЄҐ" for ch in question) else "Russian"
+    if latin:
+        return "English"
+    return "the language of the question"
 
 
 def render_context(items: list[ContextItem], titles: Mapping[str, str]) -> str:

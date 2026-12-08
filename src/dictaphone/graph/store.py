@@ -431,6 +431,21 @@ class GraphStore:
             ).fetchall()
         return [int(row["fact_id"]) for row in rows]
 
+    def sessions_of(self, entity_id: int, *, limit: int = 6) -> list[str]:
+        """Sessions that mention the entity, newest call first."""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT es.session_id AS session_id, MAX(f.said_on) AS said_on
+                FROM entity_sessions es
+                LEFT JOIN facts f ON f.session_id = es.session_id
+                WHERE es.entity_id = ?
+                GROUP BY es.session_id ORDER BY said_on DESC LIMIT ?
+                """,
+                (entity_id, limit),
+            ).fetchall()
+        return [str(row["session_id"]) for row in rows]
+
     def tasks(self, *, limit: int = 100) -> list[Fact]:
         """Promises and to-dos, newest call first."""
         return self._facts("WHERE f.kind = 'task'", (), limit=limit)
@@ -616,6 +631,8 @@ def _upsert_entity(
             entity_id = _resolve(conn, entity_key(alias))
             if entity_id is not None:
                 break
+    if entity_id is None and name != OWNER:
+        entity_id = _same_by_prefix(conn, key, kind)
     if entity_id is None:
         cursor = conn.execute(
             "INSERT INTO entities (key, name, kind, description) VALUES (?, ?, ?, ?)",
@@ -646,6 +663,35 @@ def _upsert_entity(
                 (alias_key, alias, entity_id),
             )
     return entity_id
+
+
+def _same_by_prefix(conn: sqlite3.Connection, key: str, kind: str) -> int | None:
+    """ "Northwind" and "Northwind Logistics", "Olena" and "Olena Koval": one entity.
+
+    Two names match when the shorter one is the first word(s) of the longer
+    one, the kinds agree (or one is "other"), and exactly one candidate exists.
+    """
+    words = key.split()
+    if not words or len(words[0]) < 3 or kind in {"topic", "other"}:
+        return None
+    rows = conn.execute(
+        "SELECT id, key, kind FROM entities WHERE key = ? OR key LIKE ? ESCAPE '\\'",
+        (words[0], _like_prefix(words[0]) + " %"),
+    ).fetchall()
+    found: list[int] = []
+    for row in rows:
+        other = str(row["key"]).split()
+        shorter, longer = (other, words) if len(other) <= len(words) else (words, other)
+        if longer[: len(shorter)] != shorter or other == words:
+            continue
+        if str(row["kind"]) not in {kind, "other"}:
+            continue
+        found.append(int(row["id"]))
+    return found[0] if len(found) == 1 else None
+
+
+def _like_prefix(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _resolve(conn: sqlite3.Connection, key: str) -> int | None:

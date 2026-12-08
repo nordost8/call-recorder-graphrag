@@ -63,7 +63,9 @@ Rules:
   person's name is said, use that name instead.
 - If a name means the same thing as one in KNOWN, write it exactly as in KNOWN.
 - Facts name who did what. Never write "he", "she", or "they" in a fact.
-- A task is something someone promised or must do; put the deadline in "due".
+- "statement" is the default kind. Use "task" only when someone commits to do
+  something or is asked to; put the deadline in "due". "decision" is a choice
+  that was agreed. "plan" is a future intention without a commitment.
 - Write every description and fact in {language}. Names stay as spoken.
 - Skip greetings and small talk. At most {max_facts} facts.
 
@@ -224,7 +226,9 @@ def extract(
     language = output_language(transcript)
     allow_cjk = any(_CJK.search(turn.text) for turn in turns)
     failures = 0
-    for start, text in chunks:
+    bounds = [start for start, _text in chunks] + [float("inf")]
+    for index, (start, text) in enumerate(chunks):
+        in_chunk = [turn for turn in turns if start <= turn.start < bounds[index + 1]]
         names = known(text) if callable(known) else known
         prompt = build_prompt(text, names, language)
         parsed: Extraction | None = None
@@ -237,10 +241,43 @@ def extract(
         if parsed is None:
             failures += 1
             continue
-        result.merge(_filtered(parsed, allow_cjk=allow_cjk, source=text))
+        kept = _filtered(parsed, allow_cjk=allow_cjk, source=text)
+        kept.facts = [_snapped(fact, in_chunk) for fact in kept.facts]
+        result.merge(kept)
     if chunks and failures == len(chunks):
         raise ExtractionError("the model never returned a readable graph")
     return result
+
+
+def _stems(text: str) -> set[str]:
+    return {stem(word) for word in entity_key(text).split() if len(word) >= 4}
+
+
+def _snapped(fact: FactDraft, turns: Sequence[DialogueTurn]) -> FactDraft:
+    """Point the fact at the line it came from.
+
+    Small models often return a wrong ``at``. The line that shares the most
+    words with the fact wins; the model's time only breaks ties.
+    """
+    if not turns:
+        return fact
+    words = _stems(fact.text)
+
+    def score(turn: DialogueTurn) -> float:
+        overlap = len(words & _stems(turn.text))
+        return overlap * 10.0 - abs(turn.start - fact.at_s) / 60.0
+
+    best = max(turns, key=score)
+    return FactDraft(
+        text=fact.text,
+        kind=fact.kind,
+        entities=fact.entities,
+        subject=fact.subject,
+        obj=fact.obj,
+        relation=fact.relation,
+        due=fact.due,
+        at_s=best.start,
+    )
 
 
 def _grounded(entity: EntityDraft, haystack: str) -> bool:
@@ -301,7 +338,7 @@ def _filtered(extraction: Extraction, *, allow_cjk: bool, source: str = "") -> E
 
 def parse_reply(reply: str, *, default_at: float = 0.0) -> Extraction:
     """Read the JSON object out of ``reply`` and validate every field."""
-    data = _json_object(reply)
+    data = json_object(reply)
     out = Extraction()
     for raw in _list(data.get("entities")):
         entity = _entity(raw)
@@ -314,7 +351,7 @@ def parse_reply(reply: str, *, default_at: float = 0.0) -> Extraction:
     return out
 
 
-def _json_object(reply: str) -> dict[str, object]:
+def json_object(reply: str) -> dict[str, object]:
     text = reply.strip()
     if text.startswith("```"):
         text = text.strip("`")

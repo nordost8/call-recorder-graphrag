@@ -253,3 +253,34 @@ def test_api_graph_and_ask(client: TestClient, config: Config, store: Store) -> 
 
 def _boom(_prompt: str) -> str:
     raise AssertionError("the LLM must not be called for an unchanged transcript")
+
+
+def test_prefix_names_share_one_entity(store: Store, graph: GraphStore) -> None:
+    _seed(store, SID, ONE)
+    reply = {
+        "entities": [
+            {"name": "Acme", "kind": "organization"},
+            {"name": "Олександр", "kind": "person"},
+        ],
+        "facts": [{"text": "Олександр працює в Acme.", "entities": ["Олександр", "Acme"]}],
+    }
+    index_session(store, graph, SID, _fake(reply), model="fake")  # type: ignore[arg-type]
+    two = _transcript(SID2, [("them", "Acme Corp підписала договір з Олександром Петренком.")])
+    _seed(store, SID2, two)
+    reply_two = {
+        "entities": [
+            {"name": "Acme Corp", "kind": "organization"},
+            {"name": "Олександр Петренко", "kind": "person"},
+        ],
+        "facts": [
+            {"text": "Acme Corp підписала договір.", "entities": ["Acme Corp"], "at": "59:00"}
+        ],
+    }
+    index_session(store, graph, SID2, _fake(reply_two), model="fake")  # type: ignore[arg-type]
+    names = sorted(entity.name for entity in graph.list_entities())
+    assert names == ["Acme", "Олександр"]
+    acme = graph.list_entities(query="Acme")[0]
+    assert "Acme Corp" in acme.aliases
+    # The impossible time from the model is snapped to the line that says it.
+    fact = graph.facts_for_session(SID2)[0]
+    assert fact.at_s == 0.0
