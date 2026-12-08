@@ -13,7 +13,7 @@ uv pip install -e '.[dev]'
 
 `pytest` skips tests marked `integration` (real GPU / real Whisper). UI tests are marked `ui`. They run when Playwright is installed and Chromium is available (`python -m playwright install chromium`), and they skip otherwise. Set `DICTAPHONE_SCREENSHOTS=1` to refresh `docs/screenshots/` from the panel test. Those shots must stay synthetic: the test generates tones and writes a short transcript. Do not commit WAV, Opus, model files, or screenshots of a real recording.
 
-Tests point `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and the Dictaphone directories at a temporary folder. Do not point a test or a tool at `/home/nordost/Recordings`. That tree is read-only; `dictaphone import` may index it and must not rewrite it.
+Tests point `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and the Dictaphone directories at a temporary folder. Never point a test at a real recordings directory; `dictaphone import` may index an existing tree and must not rewrite it.
 
 `mypy --strict` applies to `src`. Ruff line length is 100. RUF001–RUF003 are ignored because the terminal recorder keeps Ukrainian strings whose letters look like Latin.
 
