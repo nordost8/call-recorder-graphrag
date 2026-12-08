@@ -1,10 +1,62 @@
-# Dictaphone
+# Call Recorder with GraphRAG
 
-![Recording, with a timer and live meters for both tracks](docs/screenshots/record.png)
+**One-click call recorder for Linux: it starts recording both sides of the call the moment you launch it, transcribes locally with Whisper, and builds a knowledge graph of the people, projects, and promises in your calls that you can ask questions in plain language.**
 
-Dictaphone records a call as two files: your microphone, and everything playing through the speakers. Each track is transcribed in its own language, then merged into a dialogue ("Me" / "Them") without a diarization model. A web panel plays the mix, follows the transcript, and searches past calls. The same process can run on one computer, or split into a capture agent at home and a server on a machine with a GPU.
+![Asking the call history a question; the answer cites the call and the second it came from](docs/screenshots/ask.png)
 
-Audio stays in a directory you choose. There is no account and no telemetry.
+## The problem
+
+Calls are where decisions, deadlines, and promises are made, and almost none of it is written down. Meeting bots fix that for scheduled video calls, but they join as a visible participant, send the audio to a vendor, and do not cover a phone call through a laptop, a Telegram or WhatsApp call, or a client's own conferencing tool. Desktop recorders capture everything, but leave you with hours of audio, or at best a flat transcript per call. The question you actually have a month later is "what did I promise Olena, and did the date change since?" and that answer is spread across several calls.
+
+## What this repo does
+
+| Step | How |
+|---|---|
+| **Record** | One click on the launcher starts a take immediately (`dictaphone up --record`). The microphone and the system output are written as two separate WAV files, so "Me" and "Them" are known from the hardware, without a diarization model. A take you forget to stop ends by itself after 15 minutes of silence on both tracks. |
+| **Transcribe** | Locally, with faster-whisper: `large-v3-turbo` on an NVIDIA GPU, `small` on CPU. Each track has its own language, so one side can be Ukrainian and the other auto-detected. Lines the microphone only heard through the speakers are dropped, so calls without headphones do not show every sentence twice. |
+| **Extract** | An LLM (local through Ollama, or Anthropic) reads each transcript and writes entities (people, organisations, projects, products, places) and facts (statements, decisions, plans, tasks with due dates) into a graph. Every fact keeps the call and the second it was said. |
+| **Resolve** | Names the graph already knows are given to the model so it reuses them; "Northwind" and "Northwind Logistics" become one node; a manual merge keeps the old name as an alias, so re-extraction does not split them again. |
+| **Ask** | A question is linked to entities in the graph (also across alphabets: "Маркус" finds "Marcus"), expanded to their facts and the other facts of the same calls, plus full-text transcript hits. The LLM answers only from that numbered context, with `[n]` citations that open the call at that second. When two calls disagree, the newer one wins. |
+| **Use it elsewhere** | Web panel, REST API with OpenAPI, server-sent events, signed webhooks (`transcript.ready`, `graph.ready`, ...), and an MCP server so Claude Code or another agent can search the calls and ask the graph. |
+
+Everything runs on your machine by default. Audio, transcripts, and the graph stay in directories you choose; there is no account and no telemetry.
+
+![Knowledge graph built from four demo calls](docs/screenshots/graph.png)
+
+![Entity card: every fact about a person, linked to the call and the second](docs/screenshots/entity.png)
+
+## How the GraphRAG part works
+
+```mermaid
+flowchart LR
+    A[mic.wav + system.wav] --> B[faster-whisper per track]
+    B --> C[dialogue: Me / Them with timestamps]
+    C --> D[chunks of whole turns]
+    D --> E[LLM extraction to JSON<br/>known names in the prompt]
+    E --> F[filters: grounded in the chunk,<br/>not a sentence, right script]
+    F --> G[(graph.sqlite<br/>entities, aliases, facts,<br/>FTS5)]
+    Q[question] --> L[entity linking<br/>FTS, then LLM fallback]
+    G --> L
+    L --> R[facts of the entities<br/>+ facts of their calls<br/>+ transcript lines]
+    R --> S[LLM answer with n citations]
+```
+
+- **Storage.** One SQLite file in the state directory: `entities` (unique by a normalised key), `aliases`, `facts` (session, date, second, kind, subject, relation, object, due), `fact_entities`, and FTS5 indexes over names and fact text with diacritics folded. Edges are derived from facts that mention two entities; the edge label is the latest relation. No graph server to run.
+- **Incremental.** A transcript digest is stored per call. Re-running the build skips unchanged calls; a new transcript replaces only that call's facts, and entities nobody mentions any more are pruned.
+- **Small local models.** Tested with `qwen2.5:7b` on an 8 GB GPU. Its typical failures are handled in code rather than hoped away: names that do not occur in the chunk are dropped, as are sentence-like "entities", output in an unexpected script, duplicate facts, and impossible timestamps (each fact is snapped to the line it shares the most words with).
+- **Inflected languages.** Ukrainian and Russian names change their endings ("Олександр", "Олександрові"). Search terms are stemmed and matched as FTS prefixes, so the graph finds the person in any case form.
+- **Retrieval, not generation, decides what is true.** The answer prompt contains only numbered facts and transcript lines. A question with no matching context returns "nothing in the recordings matches" instead of an answer the model made up.
+
+```bash
+dictaphone graph build            # index every transcribed call that changed
+dictaphone graph entities         # people, companies, projects, by number of calls
+dictaphone graph show Olena       # one entity: aliases, facts, sources
+dictaphone graph tasks            # promises and to-dos, newest first
+dictaphone ask "When does the Poznań pilot start and what is the budget?"
+# The Poznań pilot starts on December 15 [8]. The budget for the pilot is forty thousand euros [10].
+```
+
+With a provider set in **Settings → Summaries**, the graph is updated after every transcription (`summary.graph`, on by default).
 
 ## Features
 
@@ -14,19 +66,22 @@ Audio stays in a directory you choose. There is no account and no telemetry.
 - A forgotten recording stops by itself after 15 minutes of silence on both tracks (`audio.auto_stop_silence_min`, 0 turns it off).
 - Speaker-bleed removal for calls without headphones. When the microphone only hears the other side through the speakers, those lines are dropped from "Me" instead of showing the conversation twice. Detection is acoustic (the system track is much louder and the loudness envelopes move together), so your own words said over the other person are kept. On by default; `dialogue.drop_mic_bleed`.
 - Dialogue merge from the two tracks. Consecutive lines from the same speaker join when the gap is under the configured threshold (default 0.8 s).
-- Web panel: record, library with highlighted search snippets, session player, settings. Ukrainian and English. Light and dark follow the system theme.
+- Knowledge graph of the calls with cited answers (see above); entity merge and rename from the API.
+- Web panel: record, library with highlighted search snippets, session player with deep links to a second, graph and ask page, settings. Ukrainian and English. Light and dark follow the system theme.
 - REST API with OpenAPI at `/docs`, server-sent events for levels and job progress, and webhooks.
-- Optional summaries through Ollama or Anthropic. Off unless you turn a provider on.
-- MCP server so Claude Code can list sessions, search, and read a transcript or a summary.
-- `dictaphone up` runs the server and a local agent together. `dictaphone server` and `dictaphone agent` run them apart.
+- Optional per-call summaries through Ollama or Anthropic. Off unless you turn a provider on.
+- MCP server so Claude Code can list sessions, search, read a transcript or a summary, and ask the graph.
+- `dictaphone up` runs the server and a local agent together. `dictaphone server` and `dictaphone agent` run them apart, so the recorder can be a laptop and transcription can run on a GPU box.
 
-![Library search with a highlighted snippet](docs/screenshots/library.png)
+![Recording, with a timer and live meters for both tracks](docs/screenshots/record.png)
 
-![Session page: waveform, dialogue, and notes](docs/screenshots/session.png)
+![Library search with highlighted snippets](docs/screenshots/library.png)
 
-![Settings for transcription, webhooks, and summaries](docs/screenshots/settings.png)
+![Session page: the deep link from a citation opens the call at that line](docs/screenshots/session.png)
 
-The screenshots above come from the automated UI test. The audio is a generated tone and the transcript is seeded text, not a real conversation.
+![Settings for transcription, summaries, the graph, and webhooks](docs/screenshots/settings.png)
+
+All screenshots use fictional calls. The audio is a generated tone and the transcripts are seeded text; the graph and the answer were produced by `qwen2.5:7b` through Ollama from those transcripts.
 
 ## Quickstart
 
@@ -35,23 +90,34 @@ Python 3.11 or newer. ffmpeg is required for Opus, peaks, and the mixed preview.
 GPU machine (NVIDIA wheels for CUDA libraries):
 
 ```bash
-uv tool install 'dictaphone[gpu]'
-# or: pipx install 'dictaphone[gpu]'
+uv tool install 'dictaphone[gpu] @ git+https://github.com/nordost8/call-recorder-graphrag'
+# or: pipx install 'dictaphone[gpu] @ git+https://github.com/nordost8/call-recorder-graphrag'
 dictaphone up
 ```
 
 CPU only:
 
 ```bash
-uv tool install 'dictaphone[cpu]'
+uv tool install 'dictaphone[cpu] @ git+https://github.com/nordost8/call-recorder-graphrag'
 dictaphone up
 ```
 
-`dictaphone up` listens on `127.0.0.1:8765` and opens the panel. The first transcription downloads the configured Whisper model (default `small`) from Hugging Face into the Hugging Face cache.
+`dictaphone up` listens on `127.0.0.1:8765` and opens the panel. The first transcription downloads the configured Whisper model (`auto`: `large-v3-turbo` on CUDA, `small` on CPU) from Hugging Face into the Hugging Face cache.
+
+For the graph, point it at an LLM. Local:
+
+```bash
+ollama pull qwen2.5:7b
+dictaphone config set summary.provider ollama
+dictaphone config set summary.model qwen2.5:7b
+```
+
+Or `summary.provider anthropic` with `ANTHROPIC_API_KEY` set.
 
 Useful commands:
 
 ```bash
+dictaphone up --record         # server + local agent, recording starts immediately
 dictaphone record              # terminal recorder; ENTER stops
 dictaphone devices
 dictaphone list
@@ -63,7 +129,7 @@ dictaphone doctor --typecheck
 dictaphone install-desktop     # writes a .desktop entry for this install
 ```
 
-`dictaphone install-desktop` writes `$XDG_DATA_HOME/applications/dictaphone.desktop` (default `~/.local/share/applications`) with `Exec` set to the `dictaphone` binary plus `up`. It also copies `dictaphone.svg` into the hicolor icon theme. A user unit for the same command is in `deploy/dictaphone.service`.
+`dictaphone install-desktop` writes `$XDG_DATA_HOME/applications/dictaphone.desktop` (default `~/.local/share/applications`) with `Exec` set to the `dictaphone` binary plus `up --record`, so the launcher icon is the record button. It also copies `dictaphone.svg` into the hicolor icon theme. A user unit for the same command is in `deploy/dictaphone.service`.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -129,10 +195,17 @@ Interactive reference: [http://127.0.0.1:8765/docs](http://127.0.0.1:8765/docs) 
 | GET | `/api/v1/events` | server-sent events |
 | POST | `/api/v1/record/start`, `/record/stop` | ask the agent to record |
 | GET, PUT | `/api/v1/settings` | transcription, audio, dialogue, webhooks, summary |
+| POST | `/api/v1/ask` | answer from the graph and transcripts, with numbered context |
+| GET | `/api/v1/graph` | stats and the overview graph (nodes, edges) |
+| GET | `/api/v1/graph/entities?q=&kind=` | entity search |
+| GET, PATCH | `/api/v1/graph/entities/{id}` | one entity with facts and neighbours; rename |
+| POST | `/api/v1/graph/entities/{id}/merge` | merge into another entity, keeping the name as an alias |
+| GET | `/api/v1/graph/tasks` | promises and to-dos |
+| GET, POST | `/api/v1/sessions/{id}/graph` | facts from one call; rebuild it |
 
 ## Webhooks
 
-Configure URLs in the panel or in `config.toml`. Dictaphone POSTs JSON when a session is created, a recording finishes, a transcript is ready, or a summary is ready. The body is `{"event": "...", ...}` with sorted keys.
+Configure URLs in the panel or in `config.toml`. Dictaphone POSTs JSON when a session is created, a recording finishes, a transcript is ready, a summary is ready, or a call has been added to the graph (`graph.ready`). The body is `{"event": "...", ...}` with sorted keys.
 
 When `webhooks.secret` is set, the request carries `X-Dictaphone-Signature: sha256=<hex>` (HMAC-SHA256 of the raw body) and `X-Dictaphone-Event`. Network errors, HTTP 408, HTTP 429, and HTTP 5xx are retried up to three times. Other 4xx responses are not retried.
 
@@ -141,7 +214,7 @@ When `webhooks.secret` is set, the request carries `X-Dictaphone-Signature: sha2
 Install the extra, then point Claude Code at the stdio server. The tools call the REST API.
 
 ```bash
-uv tool install 'dictaphone[gpu,mcp]'
+uv tool install 'dictaphone[gpu,mcp] @ git+https://github.com/nordost8/call-recorder-graphrag'
 ```
 
 `~/.claude.json` or the project `.mcp.json`:
@@ -157,7 +230,7 @@ uv tool install 'dictaphone[gpu,mcp]'
 }
 ```
 
-Omit `--token` when the server is on loopback. Tools: `list_sessions`, `search_transcripts`, `get_transcript` (`json`, `txt`, `md`, `srt`, `vtt`), `get_summary`.
+Omit `--token` when the server is on loopback. Tools: `list_sessions`, `search_transcripts`, `get_transcript` (`json`, `txt`, `md`, `srt`, `vtt`), `get_summary`, `ask_calls`, `find_entities`, `get_entity`, `list_tasks`.
 
 ## Configuration
 
@@ -196,12 +269,13 @@ The file is `$XDG_CONFIG_HOME/dictaphone/config.toml` (default `~/.config/dictap
 | `summary.provider` | `off` | `DICTAPHONE_SUMMARY_PROVIDER` |
 | `summary.model` | empty (provider default) | `DICTAPHONE_SUMMARY_MODEL` |
 | `summary.prompt` | built-in, `{transcript}` | `DICTAPHONE_SUMMARY_PROMPT` |
+| `summary.graph` | true (when a provider is set) | `DICTAPHONE_SUMMARY_GRAPH` |
 
 Models: `auto` (default: `large-v3-turbo` on CUDA, `small` on CPU), `tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`. Device is `auto`, `cpu`, or `cuda`. Compute type is `auto`, `int8`, `int8_float16`, `float16`, or `float32`. Summary providers are `off`, `ollama` (default model `llama3.2`, host `OLLAMA_HOST` or `http://127.0.0.1:11434`), and `anthropic` (default model `claude-haiku-5-5`, key `ANTHROPIC_API_KEY`).
 
 A dotted override also works: `DICTAPHONE__transcription__beam_size=3`.
 
-Each session is a folder `<data_dir>/<YYYYMMDD_HHMMSS>/` with `mic.wav`, `system.wav` (or `.opus`), `meta.json`, `transcript.json`, and an optional `summary.md`. The SQLite index, including FTS5, lives in the state directory, not beside the audio. `dictaphone import` indexes an existing tree and does not rewrite it.
+Each session is a folder `<data_dir>/<YYYYMMDD_HHMMSS>/` with `mic.wav`, `system.wav` (or `.opus`), `meta.json`, `transcript.json`, and an optional `summary.md`. The SQLite index, including FTS5, and the knowledge graph (`graph.sqlite`) live in the state directory, not beside the audio. `dictaphone import` indexes an existing tree and does not rewrite it.
 
 ## Docker
 
@@ -226,8 +300,8 @@ A named volume inherits ownership from `/data` in the image. A bind mount must b
 
 | Part | Linux (PipeWire) | Windows | macOS |
 |---|---|---|---|
-| Server, web panel, API, transcription | ✅ tested | should work (pure Python) — untested | should work — untested |
-| Capture agent | ✅ tested | ⚠️ WASAPI loopback implemented, **UNTESTED on real Windows** | 🗺 roadmap |
+| Server, web panel, API, transcription | tested | should work (pure Python), untested | should work, untested |
+| Capture agent | tested | WASAPI loopback implemented, **UNTESTED on real Windows** | roadmap |
 
 `dictaphone doctor` prints the WASAPI line on every platform: implemented, untested on real Windows. On Windows it also reports whether `PyAudioWPatch` imports. macOS capture raises `NotImplementedError` and points here.
 
@@ -241,18 +315,18 @@ Open-source tools that record both sides of a call, as each project describes it
 
 | Project | Platforms | Capture | Transcription | Extras |
 |---|---|---|---|---|
-| **Dictaphone** | Linux (tested); Windows agent untested; macOS on the roadmap | mic and system as two WAV files | local faster-whisper, one language per track, bleed removal | web panel, REST API, SSE, webhooks, MCP, split server/agent |
+| **This repo** | Linux (tested); Windows agent untested; macOS on the roadmap | mic and system as two WAV files, starts on launch | local faster-whisper, one language per track, bleed removal | GraphRAG over all calls with cited answers, web panel, REST API, SSE, webhooks, MCP, split server/agent |
 | [Meetily](https://github.com/Zackriya-Solutions/meetily) | Windows, macOS, Linux | desktop app, no meeting bot | on-device Whisper or Parakeet, speaker diarization | meeting notes |
 | [VoiceFlow](https://github.com/infiniV/VoiceFlow) | Windows, Linux | hotkey dictation and long meetings with system audio | Whisper | bring-your-own-LLM summaries |
 | [oat](https://github.com/matheuscamposmt/oat) | Linux | terminal, mic and system as two streams | Groq Whisper API (cloud) | MCP server for Claude Code |
 | [meeting-recorder](https://github.com/mhueni-conteo/meeting-recorder) | Linux (PulseAudio or PipeWire) | mic and system as two FLAC files | faster-whisper, one speaker-labelled transcript | — |
 | [meetingrec](https://github.com/gandolphm/meetingrec) | macOS | two tracks (mic.wav, system.wav) | — | Claude Code turns recordings into Obsidian notes |
 
-What Dictaphone adds to that set: the recorder and the transcription server can run on different machines, the panel works from a phone, and everything is reachable over a documented HTTP API.
+What this repo adds to that set: a knowledge graph across calls instead of one summary per call, answers that cite the call and second, the recorder and the transcription server on different machines, the panel works from a phone, and everything is reachable over a documented HTTP API.
 
 ## Privacy
 
-Dictaphone does not send telemetry. Recordings stay under `data_dir`. The index stays under `state_dir`. The process uses the network to download a Whisper model from Hugging Face the first time that model is needed, to POST webhooks you listed, to call Ollama or Anthropic when a summary provider is not `off`, and to upload audio when an agent is aimed at a remote server. The panel is static files served by that same process.
+Dictaphone does not send telemetry. Recordings stay under `data_dir`. The index stays under `state_dir`. The process uses the network to download a Whisper model from Hugging Face the first time that model is needed, to POST webhooks you listed, to call Ollama or Anthropic when a summary provider is not `off` (for summaries, graph extraction, and answers; with Ollama this stays on your machine), and to upload audio when an agent is aimed at a remote server. The panel is static files served by that same process.
 
 ## Development
 

@@ -5,7 +5,9 @@ build-backend = "hatchling.build"
 [project]
 name = "dictaphone"
 version = "1.0.0a1"
-description = "Two-track call recorder with local transcription and a REST API"
+description = "One-click two-track call recorder with local Whisper transcription and a GraphRAG knowledge graph of your calls"
+license = "MIT"
+keywords = ["call-recorder", "graphrag", "knowledge-graph", "whisper", "transcription", "rag", "llm", "mcp", "pipewire"]
 readme = "README.md"
 requires-python = ">=3.11"
 classifiers = [
@@ -18,6 +20,9 @@ dependencies = [
     "httpx>=0.27",
     "python-multipart>=0.0.9",
 ]
+
+[project.urls]
+Repository = "https://github.com/nordost8/call-recorder-graphrag"
 
 [project.optional-dependencies]
 gpu = [

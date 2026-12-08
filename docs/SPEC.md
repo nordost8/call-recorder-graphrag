@@ -133,5 +133,5 @@ language switch), dark/light via `prefers-color-scheme`. Keyboard: space play/pa
 ## 5. Platform matrix (README must state it honestly)
 | Part | Linux (PipeWire) | Windows | macOS |
 |---|---|---|---|
-| Server / web panel / API | ✅ tested | should work (pure Python) — untested | should work — untested |
-| Agent (capture) | ✅ tested | ⚠️ implemented (WASAPI loopback), **untested** | 🗺 roadmap: the author already has a working macOS capture system and commits to porting it if the project gets traction |
+| Server / web panel / API | tested | should work (pure Python), untested | should work, untested |
+| Agent (capture) | tested | implemented (WASAPI loopback), **untested** | roadmap: the author already has a working macOS capture system and commits to porting it if the project gets traction |

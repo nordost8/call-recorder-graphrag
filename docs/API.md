@@ -88,6 +88,24 @@ curl -s http://127.0.0.1:8765/api/v1/sessions/20260101_120000/summary
 curl -s -X POST http://127.0.0.1:8765/api/v1/sessions/20260101_120000/summarize
 ```
 
+## Knowledge graph
+
+```bash
+# Ask; the reply has "answer" with [n] citations and "context" items (session_id, at_s, text)
+curl -s -X POST localhost:8765/api/v1/ask -H 'content-type: application/json' \
+  -d '{"question": "What did I promise Olena?"}'
+# Only the retrieved context, no LLM call for the answer
+curl -s -X POST localhost:8765/api/v1/ask -H 'content-type: application/json' \
+  -d '{"question": "Olena", "answer": false}'
+curl -s 'localhost:8765/api/v1/graph?limit=80'               # stats, nodes, edges
+curl -s 'localhost:8765/api/v1/graph/entities?q=north&kind=organization'
+curl -s localhost:8765/api/v1/graph/entities/3               # facts, neighbours, sessions
+curl -s -X POST localhost:8765/api/v1/graph/entities/2/merge -H 'content-type: application/json' -d '{"into": 9}'
+curl -s -X PATCH localhost:8765/api/v1/graph/entities/9 -H 'content-type: application/json' -d '{"name": "Northwind"}'
+curl -s localhost:8765/api/v1/graph/tasks
+curl -s -X POST 'localhost:8765/api/v1/sessions/20261103_101500/graph?force=true'   # 409 without a provider
+```
+
 ## Recording
 
 `dictaphone up` registers a local agent. A remote agent registers itself.
