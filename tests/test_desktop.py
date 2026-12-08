@@ -13,7 +13,7 @@ from dictaphone.desktop import desktop_entry, install_desktop
 def test_install_desktop_writes_entry_and_icon() -> None:
     path = install_desktop(executable="/opt/dictaphone/bin/dictaphone")
     text = path.read_text(encoding="utf-8")
-    assert "Exec=/opt/dictaphone/bin/dictaphone up" in text
+    assert "Exec=/opt/dictaphone/bin/dictaphone up --record" in text
     assert "run.sh" not in text
     icon = path.parent.parent / "icons" / "hicolor" / "scalable" / "apps" / "dictaphone.svg"
     assert icon.is_file()

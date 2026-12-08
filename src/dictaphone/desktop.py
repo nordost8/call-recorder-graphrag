@@ -51,7 +51,7 @@ def install_desktop(executable: str | None = None) -> Path:
 
 def desktop_entry(executable: str) -> str:
     """The ``.desktop`` file body for ``executable``."""
-    command = _quote(executable) + " up"
+    command = _quote(executable) + " up --record"
     lines = [
         "[Desktop Entry]",
         "Type=Application",

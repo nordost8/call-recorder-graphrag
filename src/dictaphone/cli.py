@@ -39,6 +39,7 @@ from dictaphone.core.config import (
     with_overrides,
 )
 from dictaphone.core.export import ExportFormat, ExportView, export_transcript
+from dictaphone.core.hub import Command
 from dictaphone.core.lifecycle import after_session_saved
 from dictaphone.core.sidecar import write_meta
 from dictaphone.core.silence import SilenceWatch
@@ -128,6 +129,7 @@ def _parser() -> argparse.ArgumentParser:
     _bind_flags(up)
     up.add_argument("--backend", default=None)
     up.add_argument("--no-browser", action="store_true")
+    up.add_argument("--record", action="store_true", help="start recording as soon as it is up")
     up.add_argument("--engine", choices=("whisper", "fake"), default="whisper")
 
     server = sub.add_parser("server", parents=[common], help="REST API only")
@@ -249,7 +251,12 @@ def _cmd_up(config: Config, ns: argparse.Namespace) -> int:
         name="local",
         auto_stop_silence_s=config.audio.auto_stop_silence_min * 60.0,
     )
-    agent.register()
+    agent_id = agent.register()
+    if _flag(ns, "record"):
+        # Queued before the agent thread starts, so capture begins on its first poll.
+        session_id = deps.store.allocate_session_id()
+        deps.hub.push(agent_id, Command(type="start", session_id=session_id))
+        print(f"recording {session_id}; stop it in the panel", flush=True)
     stop = threading.Event()
     thread = threading.Thread(target=agent.run, args=(stop,), name="dictaphone-agent", daemon=True)
     thread.start()
