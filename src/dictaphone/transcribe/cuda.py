@@ -118,7 +118,10 @@ def resolve_compute_type(device: str, requested: str) -> str:
 
 
 def _library_dirs(module_name: str) -> list[Path]:
-    spec = importlib.util.find_spec(module_name)
+    try:
+        spec = importlib.util.find_spec(module_name)
+    except (ModuleNotFoundError, ValueError):
+        return []
     if spec is None:
         return []
     found: list[Path] = []
